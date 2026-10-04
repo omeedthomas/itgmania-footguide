@@ -145,6 +145,33 @@ do
 		"body: spin turns evenly", total, maxStep))
 end
 
+-- Footing styles: alternatives trade turns for doublesteps.
+do
+	local spinPattern = "L D R U L D R U L"
+	local function Count(result, key)
+		local n = 0
+		for _, row in ipairs(result.rows) do if row.tech[key] then n = n + 1 end end
+		return n
+	end
+	local function MaxTurn(result)
+		local m = 0
+		for _, row in ipairs(result.rows) do m = math.max(m, math.abs(Solver.WrapDeg(row.facing))) end
+		return m
+	end
+	for _, style in ipairs(Solver.Styles) do
+		local r = Solver.Solve(Rows(spinPattern, S8), "dance-single", nil, style.weights)
+		local spins, crossovers, doublesteps = Count(r, "spin"), Count(r, "crossover"), Count(r, "doublestep")
+		local turn = MaxTurn(r)
+		local ok
+		if style.key == "standard" then ok = crossovers > 0 and doublesteps == 0
+		elseif style.key == "nospin" then ok = spins == 0 and turn <= 120
+		else ok = spins == 0 and crossovers == 0 and turn <= 75 end
+		if ok then pass = pass + 1 else fail = fail + 1 end
+		print(string.format("%s %-30s %s: %d crossovers, %d spins, %d doublesteps, turns up to %d", ok and "PASS" or "FAIL",
+			"style: " .. style.key, Feet(r), crossovers, spins, doublesteps, turn))
+	end
+end
+
 -- Never twisted further than the hips allow.
 local worst = 0
 for _, l in pairs(P) do

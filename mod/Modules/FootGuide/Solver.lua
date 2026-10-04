@@ -47,7 +47,33 @@ Solver.Weights = {
 	STACKED         = 15,   -- feet vertically aligned (one on Up, one on Down)
 	DISTANCE        = 10,   -- per panel of foot travel
 	SPREAD          = 150,  -- per panel of leg spread beyond comfortable (doubles)
+	-- Turning your back to the screen. Off (0) for the recommended footing;
+	-- styles that avoid it set FACE_AWAY, charged per 30 degrees the body
+	-- (see Solver.Facing) turns beyond FACE_LIMIT degrees from the screen.
+	FACE_AWAY       = 0,
+	FACE_LIMIT      = 100,
 }
+
+-- Alternative footing styles: weight overrides on top of Solver.Weights.
+-- Each gives a different, still sensible, way through tricky passages; the
+-- trainer offers them where they differ from the recommended footing.
+Solver.Styles = {
+	{ key = "standard", name = "Recommended",
+	  about = "the smoothest footing overall" },
+	{ key = "nospin", name = "No spins",
+	  about = "never turns your back to the screen: crossovers are fine, but it doublesteps instead of spinning",
+	  weights = { SPIN = 6000, DOUBLESTEP = 260, FACE_AWAY = 300, FACE_LIMIT = 100 } },
+	{ key = "forward", name = "Face forward",
+	  about = "stays square to the screen: avoids crossovers and turns, and doublesteps instead",
+	  weights = { SPIN = 6000, CROSSOVER = 400, DOUBLESTEP = 200, FACE_AWAY = 300, FACE_LIMIT = 60 } },
+}
+
+function Solver.StyleByKey(key)
+	for _, style in ipairs(Solver.Styles) do
+		if style.key == key then return style end
+	end
+	return Solver.Styles[1]
+end
 
 -- Seconds between rows below which a step counts as "fast" (jacks, footswitches).
 Solver.FastThreshold = 0.2
@@ -55,7 +81,6 @@ Solver.FastThreshold = 0.2
 Solver.BeamWidth = 48
 Solver.YieldEvery = 120
 
-local W = Solver.Weights
 local EPS = 1e-6
 
 -- ---------------------------------------------------------------------------
@@ -299,7 +324,7 @@ end
 
 -- Cost of moving from state `s` to (nl, nr). If `tech` is a table it is filled
 -- with the techniques this step uses (only done for the final chosen path).
-local function TransitionCost(s, nl, nr, opt, lOwned, rOwned, dt, tech)
+local function TransitionCost(W, s, nl, nr, opt, lOwned, rOwned, dt, tech)
 	local cost = 0
 	local movedL, movedR = #opt.left > 0, #opt.right > 0
 
@@ -423,28 +448,33 @@ Solver.Crossing = Crossing
 -- the hips must stay within MAX_CROSS of the feet. That rules out, say,
 -- swinging back through the screen while one leg is still crossed behind
 -- the other; you keep turning the way you were going instead.
-function Solver.Facing(lx, ly, rx, ry, previous, plx, ply, prx, pry)
+-- stepDeg (optional, default 5) is the angle resolution; the footing search
+-- uses a coarser one, where an approximate direction is enough.
+function Solver.Facing(lx, ly, rx, ry, previous, plx, ply, prx, pry, stepDeg)
 	local B = Solver.Body
 	previous = previous or 0
 	local best, bestCost = nil, math.huge
 	local fallback, fallbackCost = previous, math.huge
-	for delta = -180, 180, 5 do
+	for delta = -180, 180, stepDeg or 5 do
 		local deg = previous + delta
 		local cross = Crossing(lx, ly, rx, ry, deg)
 		if cross <= B.MAX_CROSS then
 			local cost = B.CROSS * (cross / 180) ^ 2
 				+ B.TURN * (math.abs(WrapDeg(deg)) / 180) ^ 2
 				+ B.TURN_RATE * (delta / 180) ^ 2
-			local possible = true
-			if plx then
-				for _, t in ipairs({ 0.25, 0.5, 0.75 }) do
-					local c = Crossing(plx + (lx - plx) * t, ply + (ly - ply) * t,
-						prx + (rx - prx) * t, pry + (ry - pry) * t, previous + delta * t)
-					if c > B.MAX_CROSS then possible = false break end
-				end
-			end
-			if possible and cost < bestCost then best, bestCost = deg, cost end
 			if cost < fallbackCost then fallback, fallbackCost = deg, cost end
+			-- (only worth checking the path for a candidate that would win)
+			if cost < bestCost then
+				local possible = true
+				if plx then
+					for _, t in ipairs({ 0.25, 0.5, 0.75 }) do
+						local c = Crossing(plx + (lx - plx) * t, ply + (ly - ply) * t,
+							prx + (rx - prx) * t, pry + (ry - pry) * t, previous + delta * t)
+						if c > B.MAX_CROSS then possible = false break end
+					end
+				end
+				if possible then best, bestCost = deg, cost end
+			end
 		end
 	end
 	-- (if no path is possible, e.g. a chart that jumps both feet across, take the best end pose)
@@ -463,18 +493,49 @@ end
 -- rows: from Solver.BuildRows. layoutName: "dance-single" or "dance-double".
 -- yield: optional function called every Solver.YieldEvery rows (e.g. coroutine.yield).
 -- Returns { layout=, rows = { ... per row: feet, L, R, tech ... }, stats = {...} }
-function Solver.Solve(rows, layoutName, yield)
+-- weights (optional): overrides for Solver.Weights, e.g. a style's .weights
+function Solver.Solve(rows, layoutName, yield, weights)
 	local layout = Solver.Layouts[layoutName]
 	if not layout then return nil end
 	local PL = BuildPlacements(layout)
+	-- This solve's own copy of the weights (two solves can run interleaved).
+	local W = {}
+	for k, v in pairs(Solver.Weights) do W[k] = v end
+	for k, v in pairs(weights or {}) do W[k] = v end
 
 	-- Standing on the start panels; nobody has stepped yet.
 	local startState = {
 		l = PL.single[layout.start[1]], r = PL.single[layout.start[2]],
-		last = 0, cost = 0,
+		last = 0, cost = 0, facing = 0,
 	}
 	local frontier = { startState }
 	local prevTime = nil
+
+	-- Body direction after moving from state s to (nl, nr), for styles that
+	-- care about facing away (FACE_AWAY > 0). Memoised: it only depends on the
+	-- placements, the previous direction (to 5 degrees) and whether there was
+	-- time to reset.
+	local trackFacing = W.FACE_AWAY > 0
+	local facingMemo = {}
+	local function NextFacing(s, nl, nr, dt)
+		local prevF = math.floor(s.facing / 15 + 0.5) * 15
+		-- Facing() works the same a whole turn later, so memoise on the
+		-- direction within one turn and add the full turns back on.
+		local wrapped = WrapDeg(prevF)
+		local turns = prevF - wrapped
+		local reset = dt > 1.0
+		local key = nl.id .. "," .. nr.id .. "," .. s.l.id .. "," .. s.r.id .. "," .. wrapped .. (reset and "r" or "")
+		local f = facingMemo[key]
+		if not f then
+			if reset then
+				f = Solver.Facing(nl.x, nl.y, nr.x, nr.y, wrapped, nil, nil, nil, nil, 15)
+			else
+				f = Solver.Facing(nl.x, nl.y, nr.x, nr.y, wrapped, s.l.x, s.l.y, s.r.x, s.r.y, 15)
+			end
+			facingMemo[key] = f
+		end
+		return reset and f or f + turns
+	end
 
 	local function Step(row, relaxHolds)
 		local cols = {}
@@ -507,12 +568,18 @@ function Solver.Solve(rows, layoutName, yield)
 					if #opt.right == 0 then nr = Displace(PL, nr, nl) end
 					if nl and nr then
 						local last = (#opt.left > 0 and 1 or 0) + (#opt.right > 0 and 2 or 0)
-						local cost = s.cost + TransitionCost(s, nl, nr, opt, lOwned, rOwned, dt)
+						local cost = s.cost + TransitionCost(W, s, nl, nr, opt, lOwned, rOwned, dt)
+						local facing = s.facing
+						if trackFacing then
+							facing = NextFacing(s, nl, nr, dt)
+							local away = math.abs(WrapDeg(facing)) - W.FACE_LIMIT
+							if away > 0 then cost = cost + W.FACE_AWAY * away / 30 end
+						end
 						local key = (nl.id * 1000 + nr.id) * 4 + last
 						local cur = best[key]
 						if not cur or cost < cur.cost then
 							best[key] = {
-								l = nl, r = nr, last = last, cost = cost,
+								l = nl, r = nr, last = last, cost = cost, facing = facing,
 								prev = s, opt = opt, lOwned = lOwned, rOwned = rOwned, dt = dt,
 								lHolding = Holding(opt.left, lOwned),
 								rHolding = Holding(opt.right, rOwned),
@@ -536,7 +603,7 @@ function Solver.Solve(rows, layoutName, yield)
 			nextFrontier = {}
 			for _, s in ipairs(frontier) do
 				nextFrontier[#nextFrontier+1] = {
-					l = s.l, r = s.r, last = s.last, cost = s.cost, prev = s, unassigned = true,
+					l = s.l, r = s.r, last = s.last, cost = s.cost, facing = s.facing, prev = s, unassigned = true,
 				}
 			end
 		end
@@ -570,7 +637,7 @@ function Solver.Solve(rows, layoutName, yield)
 		if not st.unassigned then
 			for _, c in ipairs(st.opt.left) do feet[c] = "L" end
 			for _, c in ipairs(st.opt.right) do feet[c] = "R" end
-			TransitionCost(st.prev, st.l, st.r, st.opt, st.lOwned, st.rOwned, st.dt, tech)
+			TransitionCost(W, st.prev, st.l, st.r, st.opt, st.lOwned, st.rOwned, st.dt, tech)
 			if tech.crossover then stats.crossovers = stats.crossovers + 1 end
 			if tech.footswitch then stats.footswitches = stats.footswitches + 1 end
 			if tech.bracket then stats.brackets = stats.brackets + 1 end

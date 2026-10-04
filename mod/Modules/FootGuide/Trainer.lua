@@ -122,6 +122,81 @@ local function BuildSections(rows)
 end
 
 -- ---------------------------------------------------------------------------
+-- Alternative footings
+--
+-- The chart is solved once per footing style (Solver.Styles). For each
+-- section we offer the alternatives whose footing differs there and that
+-- actually keep their promise (e.g. "No spins" never turns your back to the
+-- screen), so the player can pick an easier way through, like doublesteps
+-- instead of a spin.
+
+local STYLE_MAX_TURN = { nospin = 120, forward = 75 }   -- degrees from the screen
+
+local function Summarize(result, first, last)
+	local counts, maxTurn, feet = {}, 0, {}
+	for i = first, last do
+		local row = result.rows[i]
+		for _, def in ipairs(TECHS) do
+			if row.tech[def.key] then counts[def.key] = (counts[def.key] or 0) + 1 end
+		end
+		maxTurn = math.max(maxTurn, math.abs(Solver.WrapDeg(row.facing or 0)))
+		local f = {}
+		for _, note in ipairs(row.notes) do f[#f+1] = (note.foot or "?") .. note.col end
+		feet[#feet+1] = table.concat(f, ",")
+	end
+	local parts = {}
+	for _, def in ipairs(TECHS) do
+		if counts[def.key] then parts[#parts+1] = Plural(counts[def.key], def.name) end
+	end
+	local turn = maxTurn < 30 and "stays facing the screen"
+		or ("body turns up to %d degrees"):format(math.floor(maxTurn / 5 + 0.5) * 5)
+	return {
+		feet = table.concat(feet, " "), maxTurn = maxTurn,
+		summary = (#parts > 0 and table.concat(parts, ", ") or "no tricky steps") .. "; " .. turn,
+	}
+end
+
+local function AddVariants(sections, results)
+	local standard = results.standard
+	for _, section in ipairs(sections) do
+		local base = Summarize(standard, section.first, section.last)
+		section.variants = { { style = Solver.StyleByKey("standard"), result = standard, summary = base.summary } }
+		local byFeet = { [base.feet] = 1 }
+		for _, style in ipairs(Solver.Styles) do
+			local result = results[style.key]
+			if style.key ~= "standard" and result then
+				local sum = Summarize(result, section.first, section.last)
+				local limit = STYLE_MAX_TURN[style.key]
+				if not limit or sum.maxTurn <= limit then
+					local variant = { style = style, result = result, summary = sum.summary }
+					local same = byFeet[sum.feet]
+					if not same then
+						section.variants[#section.variants+1] = variant
+						byFeet[sum.feet] = #section.variants
+					elseif same > 1 then
+						-- same footing as an earlier alternative: keep the more specific name
+						section.variants[same] = variant
+					end
+				end
+			end
+		end
+		section.variantIndex = 1
+	end
+end
+
+local function HoldsOf(result)
+	local holds = {}
+	for _, row in ipairs(result.rows) do
+		for _, note in ipairs(row.notes) do
+			if note.endTime then
+				holds[#holds+1] = { col = note.col, time = row.time, endTime = note.endTime, foot = note.foot }
+			end
+		end
+	end
+	return holds
+end
+
+-- ---------------------------------------------------------------------------
 -- Explaining a step in words
 
 local function PanelName(layout, col)
@@ -245,7 +320,11 @@ local function Explain(s, info)
 		end
 	end
 	if row.tech.doublestep then
-		how[#how+1] = ("Doublestep: your %s foot steps again; the other foot can't get there in time."):format(FOOT_WORD[mover])
+		if s.result.style and s.result.style.key ~= "standard" then
+			how[#how+1] = ("Doublestep: your %s foot steps again. This footing does that instead of turning your body."):format(FOOT_WORD[mover])
+		else
+			how[#how+1] = ("Doublestep: your %s foot steps again; the other foot can't get there in time."):format(FOOT_WORD[mover])
+		end
 	end
 	if row.tech.jack then how[#how+1] = "Jack: same foot, same arrow, again." end
 	for _, note in ipairs(row.notes) do
@@ -303,6 +382,8 @@ local function TrainerPanel(pn)
 		self:y(98):diffusealpha(0.8):settext("The song plays and pauses whenever an arrow reaches the line before you've stepped.")
 	end)
 	menu[#menu+1] = Def.Quad{ Name = "Cursor", InitCommand = function(self) self:zoomto(W - 60, 28):diffuse(1, 1, 1, 0.12) end }
+	menu[#menu+1] = Text("Footing", "Common Normal", 0.66, function(self) self:y(386):diffuse(TechColor):maxwidth((W - 30) / 0.66) end)
+	menu[#menu+1] = Text("FootingInfo", "Common Normal", 0.56, function(self) self:y(403):diffusealpha(0.85):maxwidth((W - 30) / 0.56) end)
 	for i = 1, MENU_ITEMS do
 		menu[#menu+1] = Def.ActorFrame{
 			Name = "Item" .. i,
@@ -398,7 +479,7 @@ local function TrainerPanel(pn)
 		Drill():visible(phase == "drill" or phase == "done")
 		Child("Status"):visible(phase == "loading" or phase == "error")
 		if phase == "menu" then
-			SetHint("Up/Down: section   Start: practice   Back: options")
+			SetHint("Up/Down: section   Left/Right: other ways to foot it   Start: practice   Back: options")
 		elseif phase == "drill" then
 			SetHint(s.music and "Step when the arrows reach the line; the music waits for you   Start: restart   Back: sections"
 				or "Watch the demo, then step on the glowing arrows   Start: restart   Back: sections")
@@ -417,10 +498,22 @@ local function TrainerPanel(pn)
 			item:visible(section ~= nil):y(126 + (i - 1) * 30)
 			if section then
 				item:GetChild("Label"):settext(section.label)
-				item:GetChild("Detail"):settext(section.detail)
+				local ways = #section.variants
+				item:GetChild("Detail"):settext(section.detail .. (ways > 1 and ("   (%d ways)"):format(ways) or ""))
 			end
 		end
 		M:GetChild("Cursor"):y(126 + (s.menuIndex - 1) * 30)
+
+		-- the highlighted section's footing; Left/Right picks another way through it
+		local section = s.sections[s.menuIndex]
+		local variant = section.variants[section.variantIndex]
+		local ways = #section.variants
+		if ways > 1 then
+			M:GetChild("Footing"):settext(("<  Footing %d of %d: %s  >"):format(section.variantIndex, ways, variant.style.name))
+		else
+			M:GetChild("Footing"):settext("Footing: " .. variant.style.name)
+		end
+		M:GetChild("FootingInfo"):settext(variant.style.about .. "  (" .. variant.summary .. ")")
 	end
 
 	local function SetupDrillLayout()
@@ -625,8 +718,9 @@ local function TrainerPanel(pn)
 	local function DrawProgress()
 		local total = s.section.last - s.section.first + 1
 		local done = math.min(total, s.i - s.section.first)
-		Drill():GetChild("Progress"):settext(("%s   Step %d / %d   Mistakes: %d"):format(
-			s.section.label, done, total, s.mistakes))
+		local footing = (s.variant and s.variant.style.key ~= "standard") and (" (" .. s.variant.style.name .. ")") or ""
+		Drill():GetChild("Progress"):settext(("%s%s   Step %d / %d   Mistakes: %d"):format(
+			s.section.label, footing, done, total, s.mistakes))
 	end
 
 	local function Redraw()
@@ -641,8 +735,13 @@ local function TrainerPanel(pn)
 	local function BeginSection(index)
 		StopAudio()
 		s.section = s.sections[index]
-		-- the clean-run streak counts repeats of the same section
-		if s.streakKey ~= index then s.streak, s.streakKey = 0, index end
+		-- practise the footing chosen for this section
+		local variant = s.section.variants[s.section.variantIndex]
+		s.result, s.rows, s.holds = variant.result, variant.result.rows, HoldsOf(variant.result)
+		s.variant = variant
+		-- the clean-run streak counts repeats of the same section and footing
+		local key = index .. "/" .. s.section.variantIndex
+		if s.streakKey ~= key then s.streak, s.streakKey = 0, key end
 		s.i = s.section.first
 		s.pressed, s.mistakes = {}, 0
 		s.demoStart, s.frozen, s.stopAt = Now(), false, nil
@@ -714,13 +813,7 @@ local function TrainerPanel(pn)
 
 	local function Update()
 		if s.phase == "loading" then
-			s.job:Step()
-			if s.job.err then
-				Child("Status"):settext(s.job.err)
-				ShowPhase("error")
-			elseif s.job.result then
-				s.Ready()
-			end
+			s.StepJobs()
 			return
 		end
 		if s.stopAt and Now() >= s.stopAt then StopAudio(); s.stopAt = nil end
@@ -770,6 +863,11 @@ local function TrainerPanel(pn)
 				s.menuIndex = math.max(1, s.menuIndex - 1); DrawMenu(); return true
 			elseif menuButton == "MenuDown" or panel == "Down" then
 				s.menuIndex = math.min(#s.sections, s.menuIndex + 1); DrawMenu(); return true
+			elseif first and (menuButton == "MenuLeft" or menuButton == "MenuRight" or panel == "Left" or panel == "Right") then
+				local section = s.sections[s.menuIndex]
+				local step = (menuButton == "MenuLeft" or panel == "Left") and -1 or 1
+				section.variantIndex = (section.variantIndex - 1 + step) % #section.variants + 1
+				DrawMenu(); return true
 			elseif menuButton == "Start" and first then
 				BeginSection(s.menuIndex); return true
 			end
@@ -794,22 +892,36 @@ local function TrainerPanel(pn)
 	end
 
 	function s.Ready()
-		s.result = s.job.result
+		s.results = {}
+		for _, j in ipairs(s.jobs) do s.results[j.key] = j.job.result end
+		s.result = s.results.standard
 		s.rows = s.result.rows
 		s.layout = s.result.layout
+		s.holds = HoldsOf(s.result)
 		s.sections = BuildSections(s.rows)
+		AddVariants(s.sections, s.results)
 		s.menuIndex = math.min(2, #s.sections)   -- the first tricky section, if any
-		s.holds = {}
-		for _, row in ipairs(s.rows) do
-			for _, note in ipairs(row.notes) do
-				if note.endTime then
-					s.holds[#s.holds+1] = { col = note.col, time = row.time, endTime = note.endTime, foot = note.foot }
-				end
-			end
-		end
 		SetupDrillLayout()
 		ShowPhase("menu")
 		DrawMenu()
+	end
+
+	-- Analyse the chart once per footing style, one at a time, a little each frame.
+	function s.StepJobs()
+		for k, j in ipairs(s.jobs) do
+			if not j.job.result and not j.job.err then
+				j.job:Step()
+				Child("Status"):settext(("Analyzing chart... (%d of %d ways to foot it)"):format(k, #s.jobs))
+				return
+			end
+		end
+		-- all finished: only the recommended footing is required
+		if not s.jobs[1].job.result then
+			Child("Status"):settext(s.jobs[1].job.err or "Analysis failed")
+			ShowPhase("error")
+		else
+			s.Ready()
+		end
 	end
 
 	af.ModuleCommand = function(self)
@@ -842,15 +954,17 @@ local function TrainerPanel(pn)
 		s.rate = (okRate and type(rate) == "number" and rate > 0) and rate or 1
 		s.music = s.musicPath ~= nil and s.musicPath ~= ""
 
-		s.job = StartAnalysis(pn)
-		if s.job.err then
-			Child("Status"):settext(s.job.err)
+		s.jobs = {}
+		for _, style in ipairs(Solver.Styles) do
+			s.jobs[#s.jobs+1] = { key = style.key, job = StartAnalysis(pn, style.key) }
+		end
+		Child("Status"):settext("Analyzing chart...")
+		ShowPhase("loading")
+		if s.jobs[1].job.err then
+			Child("Status"):settext(s.jobs[1].job.err)
 			ShowPhase("error")
-		elseif s.job.result then
-			s.Ready()
 		else
-			Child("Status"):settext("Analyzing chart...")
-			ShowPhase("loading")
+			s.StepJobs()   -- goes straight to the menu if everything was cached
 		end
 		self:SetUpdateFunction(Update)
 	end

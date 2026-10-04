@@ -28,7 +28,17 @@ The badges follow your speed mod, Mini, Reverse, notefield offset and Hidden/Sud
 
 ### The trainer
 
-1. **Pick a section.** The trainer lists the whole chart, then its trickiest 2-measure stretches, labelled with what's in them (for example "Measures 37-38: 3 crossovers, 1 footswitch").
+1. **Pick a section, and how to foot it.** The trainer lists the whole chart, then its trickiest 2-measure stretches, labelled with what's in them (for example "Measures 6-7: 2 crossovers, 1 spin (2 ways)").
+
+   Many sections can be footed more than one way, and **Left/Right** switches between them. Each option says what it involves, so you can pick the one that suits you:
+
+   | Footing | What it does | Example (Break Down!, measures 6-7) |
+   |---|---|---|
+   | **Recommended** | The smoothest footing overall: crossovers and spins where the chart flows that way. | 2 crossovers, 1 spin; body turns up to 155 degrees |
+   | **No spins** | Never turns your back to the screen. Crossovers are fine, but it doublesteps instead of spinning: the "half crossover, then doublestep" approach. | (same as Face forward here) |
+   | **Face forward** | Stays square to the screen. Avoids crossovers and turns, and doublesteps instead. | 2 doublesteps; body turns up to 45 degrees |
+
+   An alternative is only listed if it actually differs in that section and keeps its promise. For example, "No spins" is hidden if it would still turn you away from the screen.
 2. **Practise with the music.** The song plays at your chosen Music Rate and the arrows scroll up to a line. If an arrow reaches the line before you've stepped, the music **pauses and waits** while the pad demonstrates the move. Keep up, and it never stops. To go slower, lower the Music Rate on Player Options.
 3. **Watch, then step.** A large pad demonstrates each move:
    - **The moving foot** slides along a dotted path to where it lands.

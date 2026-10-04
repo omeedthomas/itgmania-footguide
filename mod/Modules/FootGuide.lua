@@ -163,8 +163,9 @@ local function Annotate(result)
 end
 
 -- Returns rows ready for Solver.Solve plus layout name and cache key,
--- or a cached result, or nil + reason.
-local function LoadRows(pn)
+-- or a cached result, or nil + reason. styleKey picks a footing style
+-- (Solver.Styles); each style's result is cached separately.
+local function LoadRows(pn, styleKey)
 	local steps = GAMESTATE:GetCurrentSteps(pn)
 	if not steps then return nil, "No chart" end
 	local stepsType = StepsTypeName(steps:GetStepsType())
@@ -180,7 +181,7 @@ local function LoadRows(pn)
 	if not mapping then return nil, "Not available with this turn mod" end
 
 	local key = table.concat({ filename, stepsType, ToEnumShortString(steps:GetDifficulty()),
-		steps:GetDescription(), table.concat(mapping, "") }, "|")
+		steps:GetDescription(), table.concat(mapping, ""), styleKey or "standard" }, "|")
 	if cache[key] then return cache[key], stepsType, key end
 
 	local text = ReadFile(filename)
@@ -210,9 +211,10 @@ end
 
 -- Starts analysing a player's chart. Call job:Step() once per frame until
 -- job.result (success) or job.err (failure) is set.
-local function StartAnalysis(pn)
+local function StartAnalysis(pn, styleKey)
 	local job = {}
-	local ok, rows, layoutName, key = pcall(LoadRows, pn)
+	local style = Solver.StyleByKey(styleKey or "standard")
+	local ok, rows, layoutName, key = pcall(LoadRows, pn, style.key)
 	if not ok then
 		lua.ReportScriptError("FootGuide: " .. tostring(rows))
 		job.err = "Analysis failed"
@@ -223,7 +225,8 @@ local function StartAnalysis(pn)
 	else
 		job.layoutName = layoutName
 		job.co = coroutine.create(function()
-			local result = Solver.Solve(rows, layoutName, coroutine.yield)
+			local result = Solver.Solve(rows, layoutName, coroutine.yield, style.weights)
+			result.style = style
 			Annotate(result)
 			cache[key] = result
 			return result

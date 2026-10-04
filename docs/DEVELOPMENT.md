@@ -67,6 +67,20 @@ Some reference results:
 
 These are checked by `npm test`.
 
+### Footing styles
+
+`Solver.Styles` lists alternative ways to foot a chart, as overrides of `Solver.Weights` passed to `Solver.Solve(rows, layout, yield, weights)`:
+
+| Style | Overrides | Effect |
+|---|---|---|
+| `standard` | none | the recommended footing |
+| `nospin` | `SPIN`, `DOUBLESTEP` 260, `FACE_AWAY` 300 beyond 100 degrees | crossovers allowed, never facing away; doublesteps instead of spinning |
+| `forward` | `SPIN`, `CROSSOVER` 400, `DOUBLESTEP` 200, `FACE_AWAY` beyond 60 degrees | no crossovers or big turns; doublesteps instead |
+
+`FACE_AWAY` makes the footing search track the body direction in its states, using `Solver.Facing` at a coarse 15-degree resolution and memoised. It's off (0) for the standard style, so the recommended footing and its tuning are unaffected.
+
+The trainer solves each style once per chart (cached per style) and, for each section, keeps the alternatives whose footing differs there. It also drops any whose maximum body turn breaks the style's promise: `STYLE_MAX_TURN` in `Trainer.lua`.
+
 The weights were tuned with `tests/compare.lua`. It compares the solver's crossover, footswitch, bracket and doublestep counts against the `#TECHCOUNTS` that ITGmania stores in its song cache, and those come from ITGmania's own C++ StepParity solver.
 
 ## Engine details worth knowing

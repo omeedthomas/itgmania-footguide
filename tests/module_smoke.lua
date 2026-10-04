@@ -539,4 +539,56 @@ if crossFront then print("    " .. crossFront) end
 if crossBehind then print("    " .. crossBehind) end
 check(helps["Crossover"], "no crossover explanation on a chart with crossovers")
 
+-- ---------------------------------------------------------------- alternative footings
+Press("Back")   -- whole chart finished -> section list
+check(Visible(menu), "Back should show the menu")
+-- pick the first tricky section that can be footed more than one way
+local target, ways
+for i = 2, 9 do
+	local item = menu:GetChild("Item" .. i)
+	local n = Visible(item) and tonumber((item:GetChild("Detail").text or ""):match("(%d+) ways"))
+	if n then target, ways = i, n break end
+end
+if not target then
+	print("Footing alternatives: none on this chart")
+else
+	local cur = math.floor((menu:GetChild("Cursor").py - 126) / 30 + 1.5)
+	for _ = cur, target - 1 do Press("Down") end
+	for _ = target, cur - 1 do Press("Up") end
+	print(("Footing alternatives for %s:"):format(menu:GetChild("Item" .. target):GetChild("Label").text))
+	local names = {}
+	for k = 1, ways do
+		print("    " .. menu:GetChild("Footing").text .. "\n        " .. menu:GetChild("FootingInfo").text)
+		names[k] = menu:GetChild("Footing").text
+		Press("Right")
+	end
+	check(names[1]:find("Footing 1 of"), "Left/Right should cycle footings: " .. names[1])
+	check(menu:GetChild("Footing").text == names[1], "cycling all the way should come back to the first footing")
+	local function PlayCollect()
+		local headlines, progress, helpLines = {}, nil, {}
+		Press("Start")
+		for _ = 1, 400 do
+			WaitForLine()
+			if Finished() then break end
+			headlines[#headlines+1] = drill:GetChild("Instruction").text
+			progress = drill:GetChild("Progress").text
+			for line in (drill:GetChild("Help").text or ""):gmatch("[^\n]+") do helpLines[#helpLines+1] = line end
+			DoStep()
+		end
+		check(Finished(), "footing section never finished")
+		Press("Back")
+		return table.concat(headlines, " | "), progress, helpLines
+	end
+	local recommended = PlayCollect()
+	Press("Left")   -- the last alternative
+	local altName = menu:GetChild("Footing").text:match(": (.-)  >")
+	local alternative, altProgress, altHelp = PlayCollect()
+	check(alternative ~= recommended, "the alternative footing should teach different steps")
+	check(altProgress:find("(" .. altName .. ")", 1, true), "progress should name the footing: " .. tostring(altProgress))
+	print(("  Played '%s': %s"):format(altName, altProgress))
+	for _, line in ipairs(altHelp) do
+		if line:find("^Doublestep") then print("    " .. line) break end
+	end
+end
+
 print("SMOKE OK")

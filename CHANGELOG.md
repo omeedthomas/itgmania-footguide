@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.2.0
+
+- **Alternative footings in the trainer.** Besides the recommended footing, each section can now be practised:
+  - **No spins:** crossovers but never your back to the screen; it doublesteps instead of spinning.
+  - **Face forward:** no crossovers or big turns; it doublesteps instead.
+
+  Left/Right on the section list switches footing. Each option shows what it involves (crossovers, spins, doublesteps, and how far the body turns), and sections are marked "(2 ways)" or "(3 ways)". Alternatives that don't differ, or that don't keep their promise, aren't shown.
+- **Solver:** weights can be overridden per solve (`Solver.Solve(rows, layout, yield, weights)`), and `Solver.Styles` defines the footing styles. A new `FACE_AWAY` / `FACE_LIMIT` cost (off for the recommended footing) lets a style avoid turning the body away from the screen.
+- Doublestep tips in an alternative footing say the doublestep is a deliberate choice.
+
 ## 1.1.0
 
 - **Body on the pad diagrams** (trainer and side panel): see-through legs from the hips to each foot, plus shoulders, a head and a facing arrow, seen from above. They turn with every step, and when the legs cross, the leg in front is drawn brighter and on top.
