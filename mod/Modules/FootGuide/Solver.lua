@@ -66,6 +66,10 @@ Solver.Styles = {
 	{ key = "forward", name = "Face forward",
 	  about = "stays square to the screen: avoids crossovers and turns, and doublesteps instead",
 	  weights = { SPIN = 6000, CROSSOVER = 400, DOUBLESTEP = 200, FACE_AWAY = 300, FACE_LIMIT = 60 } },
+	{ key = "footswitch", name = "Footswitches",
+	  about = "swaps feet on a repeated arrow to get out of jacks, crossovers or turns",
+	  weights = { FOOTSWITCH = 20, SLOW_FOOTSWITCH = 60, FAST_JACK = 250, JACK = 150, CROSSOVER = 160,
+	              SPIN = 6000, DOUBLESTEP = 1500, FACE_AWAY = 300, FACE_LIMIT = 100 } },
 }
 
 function Solver.StyleByKey(key)

@@ -165,11 +165,26 @@ do
 		local ok
 		if style.key == "standard" then ok = crossovers > 0 and doublesteps == 0
 		elseif style.key == "nospin" then ok = spins == 0 and turn <= 120
-		else ok = spins == 0 and crossovers == 0 and turn <= 75 end
+		elseif style.key == "forward" then ok = spins == 0 and crossovers == 0 and turn <= 75
+		else ok = true end   -- (footswitches are checked on jacks below)
 		if ok then pass = pass + 1 else fail = fail + 1 end
 		print(string.format("%s %-30s %s: %d crossovers, %d spins, %d doublesteps, turns up to %d", ok and "PASS" or "FAIL",
 			"style: " .. style.key, Feet(r), crossovers, spins, doublesteps, turn))
 	end
+end
+
+do
+	-- Footswitch style: fast jacks inside a stream get footswitched instead.
+	local pattern = "L D R R R R U L"
+	local std = Solver.Solve(Rows(pattern, S16), "dance-single")
+	local fs = Solver.Solve(Rows(pattern, S16), "dance-single", nil, Solver.StyleByKey("footswitch").weights)
+	local function Count(r, key) local n = 0 for _, row in ipairs(r.rows) do if row.tech[key] then n = n + 1 end end return n end
+	local ok = Count(std, "jack") > 0 and Count(fs, "footswitch") > 0 and Count(fs, "jack") < Count(std, "jack")
+		and Count(fs, "doublestep") == 0
+	if ok then pass = pass + 1 else fail = fail + 1 end
+	print(string.format("%s %-30s recommended %s (%d jacks) / footswitches %s (%d jacks, %d footswitches)",
+		ok and "PASS" or "FAIL", "style: footswitch on jacks", Feet(std), Count(std, "jack"), Feet(fs),
+		Count(fs, "jack"), Count(fs, "footswitch")))
 end
 
 -- Never twisted further than the hips allow.

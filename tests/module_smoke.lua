@@ -589,6 +589,31 @@ else
 	for _, line in ipairs(altHelp) do
 		if line:find("^Doublestep") then print("    " .. line) break end
 	end
+
+	-- Where is the footswitch option offered, and what does it change?
+	local cur = math.floor((menu:GetChild("Cursor").py - 126) / 30 + 1.5)
+	for _ = 1, cur - 1 do Press("Up") end
+	for i = 1, 9 do
+		local item = menu:GetChild("Item" .. i)
+		if not Visible(item) then break end
+		local n = tonumber((item:GetChild("Detail").text or ""):match("(%d+) ways")) or 1
+		for _ = 1, n do
+			if menu:GetChild("Footing").text:find("Footswitches") then
+				print(("  %s offers footswitches: %s"):format(item:GetChild("Label").text,
+					menu:GetChild("FootingInfo").text:match("%((.*)%)$")))
+				local recommended
+				for _ = 1, n do
+					Press("Right")
+					if menu:GetChild("Footing").text:find("Recommended") then
+						recommended = menu:GetChild("FootingInfo").text:match("%((.*)%)$")
+					end
+				end
+				print("      instead of: " .. tostring(recommended))
+			end
+			Press("Right")
+		end
+		Press("Down")
+	end
 end
 
 print("SMOKE OK")

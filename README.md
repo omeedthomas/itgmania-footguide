@@ -37,8 +37,11 @@ The badges follow your speed mod, Mini, Reverse, notefield offset and Hidden/Sud
    | **Recommended** | The smoothest footing overall: crossovers and spins where the chart flows that way. | 2 crossovers, 1 spin; body turns up to 155 degrees |
    | **No spins** | Never turns your back to the screen. Crossovers are fine, but it doublesteps instead of spinning: the "half crossover, then doublestep" approach. | (same as Face forward here) |
    | **Face forward** | Stays square to the screen. Avoids crossovers and turns, and doublesteps instead. | 2 doublesteps; body turns up to 45 degrees |
+   | **Footswitches** | Swaps feet on a repeated arrow to get out of a jack, a crossover or a big turn. | (offered elsewhere: e.g. Could It Be You, measures 39-40: 1 crossover + 2 footswitches, turning 55 degrees, instead of 2 crossovers turning 160 degrees) |
 
-   An alternative is only listed if it actually differs in that section and keeps its promise. For example, "No spins" is hidden if it would still turn you away from the screen.
+   An alternative is only listed if it actually differs in that section and keeps its promise. For example:
+   - "No spins" is hidden if it would still turn you away from the screen.
+   - "Footswitches" only appears where its footswitches replace harder steps: fewer crossovers, spins, doublesteps and fast jacks in total, and never more doublesteps.
 2. **Practise with the music.** The song plays at your chosen Music Rate and the arrows scroll up to a line. If an arrow reaches the line before you've stepped, the music **pauses and waits** while the pad demonstrates the move. Keep up, and it never stops. To go slower, lower the Music Rate on Player Options.
 3. **Watch, then step.** A large pad demonstrates each move:
    - **The moving foot** slides along a dotted path to where it lands.

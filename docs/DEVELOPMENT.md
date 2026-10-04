@@ -76,10 +76,13 @@ These are checked by `npm test`.
 | `standard` | none | the recommended footing |
 | `nospin` | `SPIN`, `DOUBLESTEP` 260, `FACE_AWAY` 300 beyond 100 degrees | crossovers allowed, never facing away; doublesteps instead of spinning |
 | `forward` | `SPIN`, `CROSSOVER` 400, `DOUBLESTEP` 200, `FACE_AWAY` beyond 60 degrees | no crossovers or big turns; doublesteps instead |
+| `footswitch` | cheaper `FOOTSWITCH` / `SLOW_FOOTSWITCH` (20 / 60), dearer jacks and `CROSSOVER` 160, `DOUBLESTEP` 1500, `FACE_AWAY` beyond 100 degrees | footswitches out of jacks, crossovers and turns |
 
 `FACE_AWAY` makes the footing search track the body direction in its states, using `Solver.Facing` at a coarse 15-degree resolution and memoised. It's off (0) for the standard style, so the recommended footing and its tuning are unaffected.
 
-The trainer solves each style once per chart (cached per style) and, for each section, keeps the alternatives whose footing differs there. It also drops any whose maximum body turn breaks the style's promise: `STYLE_MAX_TURN` in `Trainer.lua`.
+The trainer solves each style once per chart (cached per style) and, for each section, keeps the alternatives whose footing differs there. It also drops any that break the style's promise:
+- `STYLE_MAX_TURN` in `Trainer.lua`: the maximum body turn.
+- For `footswitch`: it must use a footswitch and reduce the number of "hard" steps (crossovers, spins, doublesteps and fast jacks) without adding doublesteps. On its own, cheap footswitching adds needless swaps and even crossovers, so the trainer only offers it where it actually helps.
 
 The weights were tuned with `tests/compare.lua`. It compares the solver's crossover, footswitch, bracket and doublestep counts against the `#TECHCOUNTS` that ITGmania stores in its song cache, and those come from ITGmania's own C++ StepParity solver.
 

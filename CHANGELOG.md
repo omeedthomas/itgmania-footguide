@@ -5,6 +5,7 @@
 - **Alternative footings in the trainer.** Besides the recommended footing, each section can now be practised:
   - **No spins:** crossovers but never your back to the screen; it doublesteps instead of spinning.
   - **Face forward:** no crossovers or big turns; it doublesteps instead.
+  - **Footswitches:** swaps feet on a repeated arrow to get out of jacks, crossovers or big turns. It's only offered where it's genuinely easier: fewer crossovers, spins, doublesteps and fast jacks, and never more doublesteps.
 
   Left/Right on the section list switches footing. Each option shows what it involves (crossovers, spins, doublesteps, and how far the body turns), and sections are marked "(2 ways)" or "(3 ways)". Alternatives that don't differ, or that don't keep their promise, aren't shown.
 - **Solver:** weights can be overridden per solve (`Solver.Solve(rows, layout, yield, weights)`), and `Solver.Styles` defines the footing styles. A new `FACE_AWAY` / `FACE_LIMIT` cost (off for the recommended footing) lets a style avoid turning the body away from the screen.

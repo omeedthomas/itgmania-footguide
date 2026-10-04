@@ -45,7 +45,10 @@ local function Play(path) if path then SOUND:PlayOnce(path) end end
 local function Now() return GetTimeSinceStart() end
 local function Clamp(x, a, b) return math.max(a, math.min(b, x)) end
 local function Smooth(t) return t * t * (3 - 2 * t) end
-local function Plural(n, word) return n .. " " .. word .. (n == 1 and "" or "s") end
+local function Plural(n, word)
+	if n == 1 then return n .. " " .. word end
+	return n .. " " .. word .. ((word:find("ch$") or word:find("sh$")) and "es" or "s")   -- footswitches
+end
 local function Covers(p, c)
 	for _, pc in ipairs(p.cols or {}) do if pc == c then return true end end
 	return false
@@ -132,12 +135,18 @@ end
 
 local STYLE_MAX_TURN = { nospin = 120, forward = 75 }   -- degrees from the screen
 
+-- "Hard" steps, for judging whether an alternative really is easier.
+local HARD = { crossover = true, spin = true, doublestep = true, jack = true }
+
 local function Summarize(result, first, last)
-	local counts, maxTurn, feet = {}, 0, {}
+	local counts, maxTurn, feet, hard = {}, 0, {}, 0
 	for i = first, last do
 		local row = result.rows[i]
 		for _, def in ipairs(TECHS) do
 			if row.tech[def.key] then counts[def.key] = (counts[def.key] or 0) + 1 end
+		end
+		for key in pairs(HARD) do
+			if row.tech[key] then hard = hard + 1 end
 		end
 		maxTurn = math.max(maxTurn, math.abs(Solver.WrapDeg(row.facing or 0)))
 		local f = {}
@@ -151,7 +160,7 @@ local function Summarize(result, first, last)
 	local turn = maxTurn < 30 and "stays facing the screen"
 		or ("body turns up to %d degrees"):format(math.floor(maxTurn / 5 + 0.5) * 5)
 	return {
-		feet = table.concat(feet, " "), maxTurn = maxTurn,
+		feet = table.concat(feet, " "), maxTurn = maxTurn, counts = counts, hard = hard,
 		summary = (#parts > 0 and table.concat(parts, ", ") or "no tricky steps") .. "; " .. turn,
 	}
 end
@@ -167,7 +176,13 @@ local function AddVariants(sections, results)
 			if style.key ~= "standard" and result then
 				local sum = Summarize(result, section.first, section.last)
 				local limit = STYLE_MAX_TURN[style.key]
-				if not limit or sum.maxTurn <= limit then
+				local keepsPromise = not limit or sum.maxTurn <= limit
+				if style.key == "footswitch" then
+					-- only worth offering if the footswitches replace something harder
+					keepsPromise = (sum.counts.footswitch or 0) > 0 and sum.hard < base.hard
+						and (sum.counts.doublestep or 0) <= (base.counts.doublestep or 0)
+				end
+				if keepsPromise then
 					local variant = { style = style, result = result, summary = sum.summary }
 					local same = byFeet[sum.feet]
 					if not same then
