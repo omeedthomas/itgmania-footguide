@@ -8,6 +8,11 @@
 -- dotted path to where it lands, and for footswitches the foot already on
 -- the panel visibly lifts off as the other one lands.
 --
+-- Select while practising marks the part you're on (this measure and the one
+-- before) as a section of its own, remembered with the footing you were
+-- using. Select on the section list turns the metronome on/off: it ticks on
+-- the beat (and keeps the tempo while the music waits for your step).
+--
 -- "Your footing" (top of the list): record your own footing by dancing the
 -- chart (the pad presses tell the tracker in Recorder.lua where your feet
 -- are), fix it step by step in the editor, and then practise it like any
@@ -46,6 +51,8 @@ end
 local SND_GOOD = SoundPath("ScreenEdit", "AddNote")
 local SND_BAD  = SoundPath("Common", "invalid")
 local SND_DONE = SoundPath("Common", "start")
+local SND_TICK   = SoundPath("ScreenEdit", "assist tick")   -- metronome beat
+local SND_ACCENT = SoundPath("MenuTimer", "tick")           -- metronome: first beat of a measure
 local function Play(path) if path then SOUND:PlayOnce(path) end end
 
 local function Now() return GetTimeSinceStart() end
@@ -62,6 +69,33 @@ end
 
 -- ---------------------------------------------------------------------------
 -- Sections
+
+-- A section covering measures firstM..lastM (counted from 0), or nil if
+-- there are no steps there.
+local function MakeSection(rows, firstM, lastM, label)
+	local first, last
+	local counts = {}
+	for i, row in ipairs(rows) do
+		local m = math.floor(row.beat / 4 + 1e-6)
+		if m >= firstM and m <= lastM then
+			first, last = first or i, i
+			for _, def in ipairs(TECHS) do
+				if row.tech[def.key] then counts[def.key] = (counts[def.key] or 0) + 1 end
+			end
+		end
+	end
+	if not first then return nil end
+	local detail = {}
+	for _, def in ipairs(TECHS) do
+		if counts[def.key] then detail[#detail+1] = Plural(counts[def.key], def.name) end
+	end
+	return {
+		-- start a couple of steps early so your feet are set up
+		first = math.max(1, first - 2), last = last,
+		label = label or ("Measures %d-%d"):format(firstM + 1, lastM + 1),
+		detail = table.concat(detail, ", "),
+	}
+end
 
 -- The trickiest non-overlapping stretches of the chart, in chart order.
 local function BuildSections(rows)
@@ -100,29 +134,8 @@ local function BuildSections(rows)
 
 	local sections = {}
 	for _, p in ipairs(picked) do
-		local first, last
-		local counts = {}
-		for i, row in ipairs(rows) do
-			local m = math.floor(row.beat / 4 + 1e-6)
-			if m >= p.start and m < p.start + SECTION_MEASURES then
-				first, last = first or i, i
-				for _, def in ipairs(TECHS) do
-					if row.tech[def.key] then counts[def.key] = (counts[def.key] or 0) + 1 end
-				end
-			end
-		end
-		if first then
-			local detail = {}
-			for _, def in ipairs(TECHS) do
-				if counts[def.key] then detail[#detail+1] = Plural(counts[def.key], def.name) end
-			end
-			sections[#sections+1] = {
-				-- start a couple of steps early so your feet are set up
-				first = math.max(1, first - 2), last = last,
-				label = ("Measures %d-%d"):format(p.start + 1, p.start + SECTION_MEASURES),
-				detail = table.concat(detail, ", "),
-			}
-		end
+		local section = MakeSection(rows, p.start, p.start + SECTION_MEASURES - 1)
+		if section then sections[#sections+1] = section end
 	end
 	table.insert(sections, 1, {
 		first = 1, last = #rows, label = "Whole chart", detail = Plural(#rows, "step"),
@@ -437,7 +450,7 @@ local function TrainerPanel(pn)
 		self:y(74):diffuse(TechColor):settext("Choose what to practice (Up/Down), then press Start")
 	end)
 	menu[#menu+1] = Text("About", "Common Normal", 0.6, function(self)
-		self:y(98):diffusealpha(0.8):settext("The song plays and pauses whenever an arrow reaches the line before you've stepped.")
+		self:y(98):diffusealpha(0.8):maxwidth((W - 30) / 0.6)
 	end)
 	menu[#menu+1] = Def.Quad{ Name = "Cursor", InitCommand = function(self) self:zoomto(W - 60, 28):diffuse(1, 1, 1, 0.12) end }
 	menu[#menu+1] = Text("Footing", "Common Normal", 0.66, function(self) self:y(386):diffuse(TechColor):maxwidth((W - 30) / 0.66) end)
@@ -509,13 +522,15 @@ local function TrainerPanel(pn)
 		}
 	end
 	lane[#lane+1] = Text("Heading", "Common Normal", 0.55, function(self) self:diffusealpha(0.7) end)
+	lane[#lane+1] = Text("Bpm", "Common Normal", 0.5, function(self) self:diffusealpha(0.75) end)
 	drill[#drill+1] = lane
 
 	drill[#drill+1] = Text("Progress", "Common Normal", 0.7, function(self) self:y(H - 50) end)
 	drill[#drill+1] = Text("Result", "Common Bold", 0.9, function(self) self:y(H - 92):visible(false) end)
+	drill[#drill+1] = Text("Note", "Common Normal", 0.6, function(self) self:y(H - 72):diffuse(TechColor):visible(false) end)
 	af[#af+1] = drill
 
-	af[#af+1] = Text("Hint", "Common Normal", 0.55, function(self) self:y(H - 20):diffusealpha(0.7) end)
+	af[#af+1] = Text("Hint", "Common Normal", 0.55, function(self) self:y(H - 20):diffusealpha(0.7):maxwidth((W - 20) / 0.55) end)
 
 	-- -----------------------------------------------------------------------
 
@@ -553,9 +568,9 @@ local function TrainerPanel(pn)
 			or phase == "recalibrate" or phase == "edit")
 		Child("Status"):visible(phase == "loading" or phase == "error")
 		if phase == "menu" then
-			SetHint("Up/Down: section   Left/Right: other ways to foot it   Start: practice   Back: options")
+			SetHint("Up/Down: section   Left/Right: footing   Select: metronome   Start: practice   Back: options")
 		elseif phase == "drill" then
-			SetHint(s.music and "Step when the arrows reach the line; the music waits for you   Start: restart   Back: sections"
+			SetHint(s.music and "Step when the arrows reach the line   Select: mark this part to practise   Start: restart   Back: sections"
 				or "Watch the demo, then step on the glowing arrows   Start: restart   Back: sections")
 		elseif phase == "done" then
 			SetHint("Start: go again   Back: choose another section")
@@ -566,7 +581,7 @@ local function TrainerPanel(pn)
 		elseif phase == "calibrate" or phase == "recalibrate" then
 			SetHint("Stand on the glowing arrows: blue for your LEFT foot, orange for your RIGHT   Back: stop")
 		elseif phase == "record" then
-			SetHint("Dance it your way; the music waits for each step   Back: stop and keep what's recorded")
+			SetHint("Dance it your way; the music waits for each step   Select: metronome   Back: stop and keep what's recorded")
 		elseif phase == "edit" then
 			SetHint("Up/Down: step   Left/Right: change feet   Start: next '?'   Back: save")
 		end
@@ -574,9 +589,15 @@ local function TrainerPanel(pn)
 
 	local function DrawMenu()
 		local M = Child("Menu")
+		M:GetChild("About"):settext("The song plays and pauses whenever an arrow reaches the line before you've stepped.   Metronome: "
+			.. (s.metronome and "ON" or "OFF") .. " (Select)")
+		-- the list scrolls when there are more sections than fit
+		s.menuTop = s.menuTop or 1
+		if s.menuIndex < s.menuTop then s.menuTop = s.menuIndex end
+		if s.menuIndex > s.menuTop + MENU_ITEMS - 1 then s.menuTop = s.menuIndex - MENU_ITEMS + 1 end
 		for i = 1, MENU_ITEMS do
 			local item = M:GetChild("Item" .. i)
-			local section = s.sections[i]
+			local section = s.sections[s.menuTop + i - 1]
 			item:visible(section ~= nil):y(126 + (i - 1) * 30)
 			if section then
 				item:GetChild("Label"):settext(section.label)
@@ -584,7 +605,7 @@ local function TrainerPanel(pn)
 				item:GetChild("Detail"):settext(section.detail .. (ways > 1 and ("   (%d ways)"):format(ways) or ""))
 			end
 		end
-		M:GetChild("Cursor"):y(126 + (s.menuIndex - 1) * 30)
+		M:GetChild("Cursor"):y(126 + (s.menuIndex - s.menuTop) * 30)
 
 		-- the highlighted section's footing; Left/Right picks another way through it
 		local section = s.sections[s.menuIndex]
@@ -1132,6 +1153,84 @@ local function TrainerPanel(pn)
 	end
 
 	-- -----------------------------------------------------------------------
+	-- Marked parts and the metronome
+
+	local function ShowNote(text)
+		Drill():GetChild("Note"):visible(true):settext(text)
+		s.noteUntil = Now() + 3
+	end
+
+	local function SaveMarks()
+		if not s.chartKey then return end
+		ctx.WriteFile(Recorder.SectionsFileName(s.chartKey), Recorder.SerializeSections(s.chartKey, s.marks))
+	end
+
+	-- Select while practising: mark this measure and the one before (where you
+	-- probably just struggled) to practise on its own, with the current
+	-- footing. Select again on a marked part unmarks it.
+	local function ToggleMark()
+		local row = s.rows[math.min(s.i, s.section.last)]
+		local m = math.floor(row.beat / 4 + 1e-6)
+		local first, last = math.max(0, m - 1), m
+		local removed
+		for k = #s.marks, 1, -1 do
+			local mark = s.marks[k]
+			-- practising a marked part: Select unmarks that part (wherever you are in it)
+			local isThis = s.section.mark and s.section.mark.first == mark.first and s.section.mark.last == mark.last
+			if isThis or (not s.section.mark and mark.first <= last and first <= mark.last) then
+				removed = table.remove(s.marks, k)
+			end
+		end
+		if removed then
+			ShowNote(("Unmarked measures %d-%d"):format(removed.first + 1, removed.last + 1))
+		else
+			local style = s.variant and s.variant.style or Solver.StyleByKey("standard")
+			table.insert(s.marks, { first = first, last = last, style = style.key })
+			table.sort(s.marks, function(a, b) return a.first < b.first end)
+			ShowNote(("Marked measures %d-%d to practise (%s). Select again to unmark."):format(first + 1, last + 1, style.name))
+		end
+		SaveMarks()
+		s.marksChanged = true
+	end
+
+	local function ToggleMetronome()
+		s.metronome = not s.metronome
+		s.lastTick = nil
+		if FootGuideSettings and FootGuideSettings.SetOption then
+			FootGuideSettings.SetOption("metronome", s.metronome and "on" or "off")
+		end
+		if s.phase == "drill" or s.phase == "record" then ShowNote("Metronome " .. (s.metronome and "on" or "off")) end
+	end
+
+	-- Ticks on each beat while the music plays; while it waits for your step,
+	-- keeps ticking at the same tempo so you don't lose the rhythm.
+	local function Metronome()
+		if not s.timing then return end
+		local beat
+		if s.playing then
+			if s.freezeReal then
+				s.freezeReal = nil
+				s.lastTick = nil   -- just resumed: pick the beat up from the music again
+			end
+			beat = s.timing:GetBeatFromElapsedTime(s.clock)
+		else
+			if not s.freezeReal then
+				s.freezeReal, s.freezeBeat = Now(), s.timing:GetBeatFromElapsedTime(s.clock)
+			end
+			local bpm = s.timing:GetBPMAtBeat(s.freezeBeat)
+			beat = s.freezeBeat + (Now() - s.freezeReal) * bpm / 60 * s.rate
+		end
+		local bpm = s.timing:GetBPMAtBeat(beat) * s.rate
+		Drill():GetChild("Lane"):GetChild("Bpm"):settext(("%d BPM%s"):format(math.floor(bpm + 0.5),
+			s.metronome and "   metronome on" or ""))
+		local b = math.floor(beat + 1e-3)
+		if s.metronome and s.lastTick and b > s.lastTick then
+			Play(b % 4 == 0 and SND_ACCENT or SND_TICK)
+		end
+		s.lastTick = b
+	end
+
+	-- -----------------------------------------------------------------------
 	-- Flow
 
 	local function BeginSection(index)
@@ -1219,6 +1318,11 @@ local function TrainerPanel(pn)
 			return
 		end
 		if s.stopAt and Now() >= s.stopAt then StopAudio(); s.stopAt = nil end
+		if s.noteUntil and Now() >= s.noteUntil then
+			Drill():GetChild("Note"):visible(false)
+			s.noteUntil = nil
+		end
+		if (s.phase == "drill" or s.phase == "record") and s.music then Metronome() end
 		if s.phase == "calibrate" or s.phase == "recalibrate" then
 			CheckStance()
 			return
@@ -1280,6 +1384,7 @@ local function TrainerPanel(pn)
 				return true
 			end
 			if first and menuButton == "Back" then StopRecording() return true end
+			if first and menuButton == "Select" then ToggleMetronome() return true end
 			return first and menuButton == "Start"
 		end
 
@@ -1333,6 +1438,8 @@ local function TrainerPanel(pn)
 					section.variantIndex = (section.variantIndex - 1 + step) % #section.variants + 1
 				end
 				DrawMenu(); return true
+			elseif menuButton == "Select" and first then
+				ToggleMetronome(); DrawMenu(); return true
 			elseif menuButton == "Start" and first then
 				if s.sections[s.menuIndex].own then
 					s.ownIndex = 1
@@ -1349,7 +1456,15 @@ local function TrainerPanel(pn)
 			if not first then return false end
 			if menuButton == "Back" then
 				StopAudio(); s.stopAt = nil
-				ShowPhase("menu"); DrawMenu(); return true
+				if s.marksChanged then
+					s.marksChanged = false
+					s.BuildMenu()   -- show (or drop) the parts marked while practising
+				else
+					ShowPhase("menu"); DrawMenu()
+				end
+				return true
+			elseif menuButton == "Select" then
+				ToggleMark(); return true
 			elseif menuButton == "Start" then
 				BeginSection(s.menuIndex); return true
 			elseif s.phase == "drill" and BUTTON_COL[panel] then
@@ -1369,16 +1484,51 @@ local function TrainerPanel(pn)
 		s.rows = s.result.rows
 		s.layout = s.result.layout
 		s.holds = HoldsOf(s.result)
+		SetupDrillLayout()
+		s.BuildMenu()
+	end
+
+	-- The section list: your footing, the whole chart, the parts you marked,
+	-- then the trickiest stretches.
+	function s.BuildMenu()
+		s.result = s.results.standard
+		s.rows = s.result.rows
 		s.sections = BuildSections(s.rows)
+		for k = #s.marks, 1, -1 do
+			local mark = s.marks[k]
+			local section = MakeSection(s.rows, mark.first, mark.last,
+				("Marked: Measures %d-%d"):format(mark.first + 1, mark.last + 1))
+			if section then
+				if section.detail == "" then section.detail = "marked by you" end
+				section.mark = mark
+				table.insert(s.sections, 2, section)
+			end
+		end
 		AddVariants(s.sections, s.results)
+		for _, section in ipairs(s.sections) do
+			-- a marked part opens with the footing it was marked with (offered even
+			-- if, in just these measures, it's the same as another footing)
+			if section.mark then
+				local found
+				for k, v in ipairs(section.variants) do
+					if v.style.key == section.mark.style then found = k end
+				end
+				local result = s.results[section.mark.style]
+				if not found and result then
+					local sum = Summarize(result, section.first, section.last)
+					table.insert(section.variants, { style = result.style, result = result, summary = sum.summary })
+					found = #section.variants
+				end
+				section.variantIndex = found or section.variantIndex
+			end
+		end
 		local set, unsure = OwnSummary()
 		table.insert(s.sections, 1, {
 			own = true, label = "Your footing", variants = {},
 			detail = s.custom and ("%d steps set, %d to check"):format(set, unsure) or "record or edit your own",
 		})
-		s.menuIndex = s.menuIndex or math.min(3, #s.sections)   -- the first tricky section, if any
+		s.menuIndex = s.menuIndex or math.min(3 + #s.marks, #s.sections)   -- the first tricky section, if any
 		s.menuIndex = math.min(s.menuIndex, #s.sections)
-		SetupDrillLayout()
 		ShowPhase("menu")
 		DrawMenu()
 	end
@@ -1450,12 +1600,18 @@ local function TrainerPanel(pn)
 		s.rate = (okRate and type(rate) == "number" and rate > 0) and rate or 1
 		s.music = s.musicPath ~= nil and s.musicPath ~= ""
 
-		-- the chart's steps and your own saved footing for it
-		s.menuIndex, s.custom = nil, nil
+		-- the chart's steps, your own saved footing and the parts you marked
+		s.menuIndex, s.menuTop, s.custom, s.marks = nil, nil, nil, {}
 		s.chartRows, s.layoutName, s.chartKey = ctx.ChartRows(pn)
 		if s.chartRows then
 			s.custom = Recorder.Parse(ctx.ReadFile(Recorder.FileName(s.chartKey)), s.chartKey, s.chartRows)
+			s.marks = Recorder.ParseSections(ctx.ReadFile(Recorder.SectionsFileName(s.chartKey)), s.chartKey)
 		end
+		-- metronome: the song's timing, and whether it's on (remembered)
+		local okTiming, timing = pcall(function() return steps:GetTimingData() end)
+		s.timing = okTiming and timing or nil
+		s.metronome = FootGuideSettings and FootGuideSettings.Option and FootGuideSettings.Option("metronome") == "on"
+		s.lastTick, s.freezeReal = nil, nil
 		s.StartJobs()
 		self:SetUpdateFunction(Update)
 	end

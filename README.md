@@ -58,6 +58,22 @@ The badges follow your speed mod, Mini, Reverse, notefield offset and Hidden/Sud
    Press the wrong panel and it buzzes and counts a mistake.
 4. **Repeat until clean.** The trainer counts your clean runs in a row. **Back** returns to the section list, and from there to Player Options for the same song, where you can start the trainer again or switch Foot Guide to another mode and play the song.
 
+### Marking the parts you find hard
+
+Not every hard part is a named technique. While you practise, including the whole chart, press **Select** to mark the part you're on: the current measure and the one before it, where you probably just stumbled.
+- **Where it shows up:** marked parts are saved for that chart and listed near the top of the section list as **"Marked: Measures 23-24"**.
+- **It keeps your footing:** a marked part opens with the footing you were practising when you marked it (Recommended, an alternative, or Your footing). You can still switch with Left/Right.
+- **Unmarking:** press **Select** again while practising a marked part.
+
+### Metronome
+
+Press **Select on the section list** to turn the metronome on or off; the setting is remembered.
+- **When it ticks:** on every beat while the song plays, with an accent on the first beat of each measure.
+- **While the music waits for your step:** it keeps ticking at the song's tempo, so you don't lose the rhythm.
+- **BPM shown:** the current BPM appears above the lane, adjusted for your Music Rate.
+
+The Select button is on cabinets and home dance pads; on a keyboard, map it in ITGmania's key config.
+
 ### Your own footing
 
 The top item in the trainer's list is **Your footing**. It offers:

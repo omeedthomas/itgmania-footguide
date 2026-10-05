@@ -22,6 +22,7 @@ FootGuideSettings = (function()
 	for i, m in ipairs(MODES) do VALID[m] = i end
 
 	local saved = nil    -- persisted modes { P1 = "...", P2 = "..." }
+	local options = {}   -- other persisted settings, e.g. options.metronome = "on"
 	local session = {}   -- modes for this session (may include "trainer")
 
 	local function Short(pn)
@@ -31,6 +32,7 @@ FootGuideSettings = (function()
 
 	local function Load()
 		saved = { P1 = DEFAULT_MODE, P2 = DEFAULT_MODE }
+		options = {}
 		local f = RageFileUtil.CreateRageFile()
 		if f:Open(STATE_FILE, 1) then
 			local contents = f:Read() or ""
@@ -39,6 +41,7 @@ FootGuideSettings = (function()
 				if value == "on" then value = "notes" end   -- older versions stored on/off
 				if VALID[value] and value ~= "trainer" then saved[p] = value end
 			end
+			for name, value in contents:gmatch("(%l+)%s*=%s*(%w+)") do options[name] = value end
 			f:Close()
 		end
 		f:destroy()
@@ -47,13 +50,30 @@ FootGuideSettings = (function()
 	local function Save()
 		local f = RageFileUtil.CreateRageFile()
 		if f:Open(STATE_FILE, 2) then
-			f:Write(("P1=%s\nP2=%s\n"):format(saved.P1, saved.P2))
+			local text = ("P1=%s\nP2=%s\n"):format(saved.P1, saved.P2)
+			local names = {}
+			for name in pairs(options) do names[#names+1] = name end
+			table.sort(names)
+			for _, name in ipairs(names) do text = text .. name .. "=" .. options[name] .. "\n" end
+			f:Write(text)
 			f:Close()
 		end
 		f:destroy()
 	end
 
 	local M = {}
+
+	-- Other settings, remembered between sessions (e.g. the trainer's metronome).
+	function M.Option(name)
+		if not saved then Load() end
+		return options[name]
+	end
+
+	function M.SetOption(name, value)
+		if not saved then Load() end
+		options[name] = value
+		Save()
+	end
 
 	function M.Mode(pn)
 		if not saved then Load() end

@@ -117,6 +117,8 @@ assert(simText, "cannot read simfile " .. songsRoot .. stepFile)
 local bpm = tonumber(simText:match("#BPMS:%s*[%d%.]+=([%d%.]+)"))
 local timing = {
 	GetElapsedTimeFromBeat = function(_, beat) return beat * 60 / bpm end,
+	GetBeatFromElapsedTime = function(_, t) return t * bpm / 60 end,
+	GetBPMAtBeat = function() return bpm end,
 	GetWarps = function() return {} end,
 	GetFakes = function() return {} end,
 }
@@ -221,7 +223,7 @@ local function CtrlF()
 	Key("left ctrl", "FirstPress"); Key("f", "FirstPress"); Key("f", "Release"); Key("left ctrl", "Release")
 end
 -- A pad press: physical button + its menu meaning (pad Up/Down double as MenuUp/MenuDown).
-local MENU_OF = { Left = "MenuLeft", Right = "MenuRight", Up = "MenuUp", Down = "MenuDown", Start = "Start", Back = "Back" }
+local MENU_OF = { Left = "MenuLeft", Right = "MenuRight", Up = "MenuUp", Down = "MenuDown", Start = "Start", Back = "Back", Select = "Select" }
 local function Release(button, controller)
 	return Send({ type = "InputEventType_Release", button = button, GameButton = MENU_OF[button],
 		PlayerNumber = PLAYER_1, controller = controller or "GameController_1", DeviceInput = { button = "x" } })
@@ -623,10 +625,14 @@ end
 
 -- ---------------------------------------------------------------- your own footing
 local own = tp:GetChild("Own")
+-- (the list scrolls, so go to the top first, then down)
 local function MenuTo(index)
-	local cur = math.floor((menu:GetChild("Cursor").py - 126) / 30 + 1.5)
-	for _ = cur, index - 1 do Press("Down") end
-	for _ = index, cur - 1 do Press("Up") end
+	for _ = 1, 40 do Press("Up") end
+	for _ = 1, index - 1 do Press("Down") end
+end
+local function Highlighted()
+	local row = math.floor((menu:GetChild("Cursor").py - 126) / 30 + 1.5)
+	return menu:GetChild("Item" .. row)
 end
 local function OwnLabels()
 	local labels = {}
@@ -794,5 +800,72 @@ check(menu:GetChild("Item1"):GetChild("Detail").text:find("record or edit"), "af
 MenuTo(4)
 check(not menu:GetChild("Footing").text:find("Your footing"), "a deleted footing shouldn't be offered any more")
 print("Delete: ok")
+
+-- ---------------------------------------------------------------- metronome
+local function Ticks()
+	local n = 0
+	for _, p in ipairs(played) do if p:find("assist tick") or p:find("MenuTimer tick") then n = n + 1 end end
+	return n
+end
+MenuTo(3)
+check(menu:GetChild("About").text:find("Metronome: OFF"), "metronome should start off: " .. menu:GetChild("About").text)
+Press("Select")
+check(menu:GetChild("About").text:find("Metronome: ON"), "Select should turn the metronome on")
+check(written["/Save/FootGuide.txt"]:find("metronome=on"), "the metronome setting should be saved")
+local before = Ticks()
+Press("Start")
+TFrames(1.5)   -- pre-roll: the music is playing
+local playingTicks = Ticks() - before
+check(playingTicks >= math.floor(1.5 * bpm / 60) - 1, ("metronome should tick on the beat while playing (%d ticks in 1.5s at %d BPM)"):format(playingTicks, bpm))
+WaitForLine()
+before = Ticks()
+TFrames(1.5)   -- waiting for a step: keeps the tempo
+local waitingTicks = Ticks() - before
+check(waitingTicks >= math.floor(1.5 * bpm / 60) - 1, ("metronome should keep ticking while waiting (%d ticks in 1.5s)"):format(waitingTicks))
+check((lane:GetChild("Bpm").text or ""):find(("%d BPM"):format(math.floor(bpm + 0.5))), "BPM shown: " .. tostring(lane:GetChild("Bpm").text))
+print(("Metronome: %d ticks in 1.5s playing, %d in 1.5s waiting; shows '%s'"):format(playingTicks, waitingTicks, lane:GetChild("Bpm").text))
+Press("Back")
+Press("Select")   -- off again
+check(menu:GetChild("About").text:find("Metronome: OFF"), "Select should turn the metronome off again")
+
+-- ---------------------------------------------------------------- marking hard parts while practising
+-- practise the first section that has another footing, using that other footing
+local markIndex
+for i = 3, 12 do
+	MenuTo(i)
+	local item = Highlighted()
+	if Visible(item) and (item:GetChild("Detail").text or ""):find("ways") then markIndex = i break end
+end
+check(markIndex, "no section with alternative footings to mark")
+Press("Right")
+local styleName = menu:GetChild("Footing").text:match(": (.-)  >")
+Press("Start")
+for _ = 1, 4 do WaitForLine(); DoStep() end
+WaitForLine()
+Press("Select")
+local note = drill:GetChild("Note").text
+check(Visible(drill:GetChild("Note")) and note:find("^Marked measures"), "Select should mark this part: " .. tostring(note))
+local m1, m2 = note:match("Marked measures (%d+)%-(%d+)")
+print("Marking: " .. note)
+local marksPath, marksText
+for p, t in pairs(written) do if p:find("sections%-") then marksPath, marksText = p, t end end
+check(marksText and marksText:find(("\n%d %d %%w+"):format(m1 - 1, m2 - 1)), "the mark should be saved: " .. tostring(marksText))
+Press("Back")
+local label = ("Marked: Measures %s-%s"):format(m1, m2)
+MenuTo(3)
+check(Highlighted():GetChild("Label").text == label, "the marked part should be listed under Whole chart: "
+	.. tostring(Highlighted():GetChild("Label").text))
+check(menu:GetChild("Footing").text:find(styleName, 1, true), ("it should open with the footing it was marked with (%s): %s"):format(
+	styleName, menu:GetChild("Footing").text))
+print(("Menu: '%s' with %s"):format(label, menu:GetChild("Footing").text))
+-- practise the marked part, and unmark it from inside
+Press("Start")
+WaitForLine()
+Press("Select")
+check(drill:GetChild("Note").text:find("^Unmarked"), "Select inside a marked part should unmark it: " .. drill:GetChild("Note").text)
+Press("Back")
+MenuTo(3)
+check(Highlighted():GetChild("Label").text ~= label, "an unmarked part should leave the list")
+print("Unmarking: ok")
 
 print("SMOKE OK")

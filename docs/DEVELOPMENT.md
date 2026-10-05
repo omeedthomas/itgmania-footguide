@@ -104,6 +104,20 @@ chart <simfile>|<stepstype>|<difficulty>|<description>|<turn mapping>
 
 Rows not listed are left to the solver. Lines whose beat no longer matches the chart are ignored.
 
+### Marked sections (file format)
+
+`Save/FootGuide/sections-<hash of the chart key>.txt`:
+
+```
+FootGuide sections 1
+chart <chart key>
+<first measure> <last measure> <footing style key>     measures counted from 0; style: standard, nospin, forward, footswitch or custom
+```
+
+### Metronome
+
+While the trainer's music plays, the beat comes from `TimingData:GetBeatFromElapsedTime` at the trainer's clock. While the music waits for a step, beats keep counting in real time at `GetBPMAtBeat` × Music Rate. A tick plays whenever the whole-beat number goes up, accented on every 4th beat. The on/off setting is stored in `Save/FootGuide.txt` as `metronome=on|off`, via `FootGuideSettings.Option` and `SetOption`.
+
 ### Footing styles
 
 `Solver.Styles` lists alternative ways to foot a chart, as overrides of `Solver.Weights` passed to `Solver.Solve(rows, layout, yield, weights)`:

@@ -270,6 +270,37 @@ function Recorder.Parse(text, chartKey, rows)
 	return count > 0 and footing or nil
 end
 
+-- ---------------------------------------------------------------------------
+-- Parts of a chart the player marked to practise
+--
+--   FootGuide sections 1
+--   chart <key>
+--   <first measure> <last measure> <footing style key>     (measures counted from 0)
+
+function Recorder.SectionsFileName(chartKey)
+	return "/Save/FootGuide/sections-" .. Hash(chartKey) .. ".txt"
+end
+
+-- marks: { { first =, last =, style = }, ... }
+function Recorder.SerializeSections(chartKey, marks)
+	local lines = { "FootGuide sections 1", "chart " .. chartKey }
+	for _, m in ipairs(marks) do
+		lines[#lines+1] = ("%d %d %s"):format(m.first, m.last, m.style or "standard")
+	end
+	return table.concat(lines, "\n") .. "\n"
+end
+
+function Recorder.ParseSections(text, chartKey)
+	local marks = {}
+	if not text or not text:find("^FootGuide sections 1") then return marks end
+	if text:match("\nchart ([^\n]*)") ~= chartKey then return marks end
+	for first, last, style in text:gmatch("\n(%d+) (%d+) (%w+)") do
+		marks[#marks+1] = { first = tonumber(first), last = tonumber(last), style = style }
+	end
+	table.sort(marks, function(a, b) return a.first < b.first end)
+	return marks
+end
+
 -- The forced-feet table Solver.Solve takes, from a footing.
 function Recorder.Forced(footing)
 	local forced = {}

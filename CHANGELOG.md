@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.4.0
+
+- **Mark hard parts while practising.**
+  - Press Select during practice, including the whole chart, to mark the current measure and the one before as a section of its own.
+  - It's saved per chart (`Save/FootGuide/sections-*.txt`) and listed as "Marked: Measures X-Y", opening with the footing you were using (including Your footing).
+  - Select inside a marked part unmarks it.
+  - The section list now scrolls.
+- **Metronome.** Select on the section list turns it on or off, and the setting is remembered. It ticks on each beat (accented on the first beat of a measure) while the music plays, and keeps the tempo while the music waits for your step. The current BPM, adjusted for Music Rate, is shown above the lane.
+
 ## 1.3.0
 
 - **Your footing:** the trainer's new top item.
