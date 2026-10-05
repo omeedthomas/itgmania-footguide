@@ -162,10 +162,22 @@ local function Annotate(result)
 	end
 end
 
+local function WriteFile(path, contents)
+	local f = RageFileUtil.CreateRageFile()
+	local ok = f:Open(path, 2)
+	if ok then
+		f:Write(contents)
+		f:Close()
+	end
+	f:destroy()
+	return ok
+end
+
 -- Returns rows ready for Solver.Solve plus layout name and cache key,
 -- or a cached result, or nil + reason. styleKey picks a footing style
--- (Solver.Styles); each style's result is cached separately.
-local function LoadRows(pn, styleKey)
+-- (Solver.Styles); each style's result is cached separately. With
+-- noCache, always parses (and returns the chart's own key, without a style).
+local function LoadRows(pn, styleKey, noCache)
 	local steps = GAMESTATE:GetCurrentSteps(pn)
 	if not steps then return nil, "No chart" end
 	local stepsType = StepsTypeName(steps:GetStepsType())
@@ -180,9 +192,10 @@ local function LoadRows(pn, styleKey)
 	local mapping = TurnMapping(pn, #layout.cols)
 	if not mapping then return nil, "Not available with this turn mod" end
 
-	local key = table.concat({ filename, stepsType, ToEnumShortString(steps:GetDifficulty()),
-		steps:GetDescription(), table.concat(mapping, ""), styleKey or "standard" }, "|")
-	if cache[key] then return cache[key], stepsType, key end
+	local chartKey = table.concat({ filename, stepsType, ToEnumShortString(steps:GetDifficulty()),
+		steps:GetDescription(), table.concat(mapping, "") }, "|")
+	local key = noCache and chartKey or (chartKey .. "|" .. (styleKey or "standard"))
+	if not noCache and cache[key] then return cache[key], stepsType, key end
 
 	local text = ReadFile(filename)
 	local noteData = Solver.ExtractNoteData(text, filetype, stepsType,
@@ -209,12 +222,28 @@ local function LoadRows(pn, styleKey)
 	return Solver.BuildRows(notes), stepsType, key
 end
 
+-- The chart's steps (not solved) plus its layout name and its key, for the
+-- trainer's own-footing tools. Returns nil + reason on failure.
+local function ChartRows(pn)
+	local ok, rows, layoutName, key = pcall(LoadRows, pn, nil, true)
+	if not ok then
+		lua.ReportScriptError("FootGuide: " .. tostring(rows))
+		return nil, "Could not read chart"
+	end
+	return rows, layoutName, key
+end
+
+-- The player's own footing ("Your footing" in the trainer), not cached
+-- because it changes whenever it's recorded or edited.
+local CUSTOM_STYLE = { key = "custom", name = "Your footing", about = "the footing you recorded or edited yourself" }
+
 -- Starts analysing a player's chart. Call job:Step() once per frame until
--- job.result (success) or job.err (failure) is set.
-local function StartAnalysis(pn, styleKey)
+-- job.result (success) or job.err (failure) is set. With `forced` (row ->
+-- feet string), the result follows the player's own footing.
+local function StartAnalysis(pn, styleKey, forced)
 	local job = {}
-	local style = Solver.StyleByKey(styleKey or "standard")
-	local ok, rows, layoutName, key = pcall(LoadRows, pn, style.key)
+	local style = forced and CUSTOM_STYLE or Solver.StyleByKey(styleKey or "standard")
+	local ok, rows, layoutName, key = pcall(LoadRows, pn, style.key, forced ~= nil)
 	if not ok then
 		lua.ReportScriptError("FootGuide: " .. tostring(rows))
 		job.err = "Analysis failed"
@@ -225,10 +254,10 @@ local function StartAnalysis(pn, styleKey)
 	else
 		job.layoutName = layoutName
 		job.co = coroutine.create(function()
-			local result = Solver.Solve(rows, layoutName, coroutine.yield, style.weights)
+			local result = Solver.Solve(rows, layoutName, coroutine.yield, style.weights, forced)
 			result.style = style
 			Annotate(result)
-			cache[key] = result
+			if not forced then cache[key] = result end
 			return result
 		end)
 	end
@@ -947,9 +976,13 @@ end
 
 -- ---------------------------------------------------------------------------
 
+local Recorder = LoadPart("Recorder.lua")
+Recorder = Recorder and Recorder(Solver)
+
 local Trainer = LoadPart("Trainer.lua")
-Trainer = Trainer and Trainer({
-	Solver = Solver, Config = Config, StartAnalysis = StartAnalysis, TECHS = TECHS,
+Trainer = Trainer and Recorder and Trainer({
+	Solver = Solver, Recorder = Recorder, Config = Config, StartAnalysis = StartAnalysis, TECHS = TECHS,
+	ChartRows = ChartRows, ReadFile = ReadFile, WriteFile = WriteFile,
 	PadDef = PadDef, SetupPad = SetupPad, Arrow = Arrow, FootColor = FootColor,
 	ROTATION = ROTATION, TechColor = TechColor, WarnColor = WarnColor,
 	LeftColor = LeftColor, RightColor = RightColor,

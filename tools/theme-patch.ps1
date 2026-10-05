@@ -5,6 +5,7 @@ $ModFiles = @(
     "Modules\FootGuide.lua",
     "Modules\FootGuide\Solver.lua",
     "Modules\FootGuide\Trainer.lua",
+    "Modules\FootGuide\Recorder.lua",
     "Scripts\FootGuide-Settings.lua"
 )
 

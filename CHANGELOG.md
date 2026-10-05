@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.3.0
+
+- **Your footing:** the trainer's new top item.
+  - **Record your own footing by dancing.** Stand on Left + Right to calibrate, then dance the chart your way while the music waits for each step. The pad shows where it thinks your feet are, and how confident it is.
+  - **Recalibration:** if confidence stays low for 3 steps (or drops very low), the music waits and you're asked to stand on the start panels again.
+  - **Edit it step by step:** Left/Right changes which foot takes each arrow, unsure steps are marked "?", and Start jumps to the next one.
+  - Or **start from the recommended footing**, or **delete** it.
+  - It's saved per chart (`Save/FootGuide/custom-*.txt`) and offered, and chosen by default, as "Your footing" in every section.
+- **Foot tracker** (`Recorder.lua`): keeps several guesses about where your feet are, scored by the solver's step costs plus evidence from the pad (a foot standing on a held panel didn't step; a foot that let go just before probably did). Tested with simulated dancers: feet resting on the panels were read 91-100% correctly.
+- **Solver:**
+  - `Solver.Solve(..., forced)` follows a given footing.
+  - `Solver.NewStepper` scores single steps, for the tracker.
+  - The state expansion is shared between the two, and results are unchanged.
+
 ## 1.2.0
 
 - **Alternative footings in the trainer.** Besides the recommended footing, each section can now be practised:

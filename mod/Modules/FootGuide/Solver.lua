@@ -492,13 +492,111 @@ function Solver.FacingVector(deg)
 end
 
 -- ---------------------------------------------------------------------------
+-- Expanding a state: every way the next row can be stepped from state `s`.
+-- Calls emit(opt, nl, nr, last, cost, lOwned, rOwned, lHolding, rHolding) for
+-- each possible option, where cost is the cost of this step alone.
+
+local function RowCols(row)
+	local cols, startsHold = {}, {}
+	for _, note in ipairs(row.notes) do
+		cols[#cols+1] = note.col
+		if note.endTime and note.endTime > row.time then startsHold[note.col] = true end
+	end
+	return cols, startsHold
+end
+
+local function Expand(PL, W, s, options, held, startsHold, dt, emit)
+	local function Holding(steps, owned)
+		if #owned > 0 then return true end
+		for _, c in ipairs(steps) do if startsHold[c] then return true end end
+		return false
+	end
+	local lOwned, rOwned = {}, {}
+	for _, c in ipairs(held) do
+		if Covers(s.l, c) then lOwned[#lOwned+1] = c
+		elseif Covers(s.r, c) then rOwned[#rOwned+1] = c end
+	end
+	for _, opt in ipairs(options) do
+		local nl = Resolve(PL, s.l, opt.left, lOwned)
+		local nr = Resolve(PL, s.r, opt.right, rOwned)
+		if nl and nr then
+			if #opt.left == 0 then nl = Displace(PL, nl, nr) end
+			if #opt.right == 0 then nr = Displace(PL, nr, nl) end
+			if nl and nr then
+				local last = (#opt.left > 0 and 1 or 0) + (#opt.right > 0 and 2 or 0)
+				emit(opt, nl, nr, last, TransitionCost(W, s, nl, nr, opt, lOwned, rOwned, dt),
+					lOwned, rOwned, Holding(opt.left, lOwned), Holding(opt.right, rOwned))
+			end
+		end
+	end
+end
+
+-- The feet of an option as a string, one letter per note in column order ("LR").
+local function OptionFeet(opt, cols)
+	local foot = {}
+	for _, c in ipairs(opt.left) do foot[c] = "L" end
+	for _, c in ipairs(opt.right) do foot[c] = "R" end
+	local out = {}
+	for _, c in ipairs(cols) do out[#out+1] = foot[c] or "?" end
+	return table.concat(out)
+end
+Solver.OptionFeet = OptionFeet
+
+-- Only the options matching a forced feet string; all of them if none match
+-- (e.g. a forced footing that isn't physically possible here).
+local function ForceOptions(options, cols, feet)
+	if not feet then return options end
+	local keep = {}
+	for _, opt in ipairs(options) do
+		if OptionFeet(opt, cols) == feet then keep[#keep+1] = opt end
+	end
+	return #keep > 0 and keep or options
+end
+
+-- A step-by-step view of the solver, for the foot tracker (Recorder.lua):
+--   local st = Solver.NewStepper("dance-single")
+--   st.start                       -- standing on the start panels
+--   st:Options(state, row, dt)     -- { { feet = "LR", state = <next state>, cost = <step cost> }, ... }
+-- States are opaque tables; state.l / state.r are placements ({ cols, x, y, kind }).
+function Solver.NewStepper(layoutName, weights)
+	local layout = Solver.Layouts[layoutName]
+	if not layout then return nil end
+	local PL = BuildPlacements(layout)
+	local W = {}
+	for k, v in pairs(Solver.Weights) do W[k] = v end
+	for k, v in pairs(weights or {}) do W[k] = v end
+	local stepper = { layout = layout }
+	function stepper.StartState()
+		return { l = PL.single[layout.start[1]], r = PL.single[layout.start[2]], last = 0 }
+	end
+	stepper.start = stepper.StartState()
+	function stepper:Options(s, row, dt)
+		local cols, startsHold = RowCols(row)
+		local out = {}
+		local function Emit(opt, nl, nr, last, cost, lOwned, rOwned, lHolding, rHolding)
+			out[#out+1] = {
+				feet = OptionFeet(opt, cols), cost = cost,
+				state = { l = nl, r = nr, last = last, lHolding = lHolding, rHolding = rHolding },
+			}
+		end
+		Expand(PL, W, s, RowOptions(cols), row.held or {}, startsHold, dt or 10, Emit)
+		if #out == 0 then Expand(PL, W, s, RowOptions(cols), {}, startsHold, dt or 10, Emit) end
+		return out
+	end
+	return stepper
+end
+
+-- ---------------------------------------------------------------------------
 -- Solve
 
 -- rows: from Solver.BuildRows. layoutName: "dance-single" or "dance-double".
 -- yield: optional function called every Solver.YieldEvery rows (e.g. coroutine.yield).
 -- Returns { layout=, rows = { ... per row: feet, L, R, tech ... }, stats = {...} }
 -- weights (optional): overrides for Solver.Weights, e.g. a style's .weights
-function Solver.Solve(rows, layoutName, yield, weights)
+-- forced (optional): { [row index] = feet string like "LR" } to follow the
+--   player's own footing on those rows (see OptionFeet); the solver still
+--   works out brackets, techniques and body direction around it.
+function Solver.Solve(rows, layoutName, yield, weights, forced)
 	local layout = Solver.Layouts[layoutName]
 	if not layout then return nil end
 	local PL = BuildPlacements(layout)
@@ -541,57 +639,33 @@ function Solver.Solve(rows, layoutName, yield, weights)
 		return reset and f or f + turns
 	end
 
-	local function Step(row, relaxHolds)
-		local cols = {}
-		for _, note in ipairs(row.notes) do cols[#cols+1] = note.col end
-		local options = RowOptions(cols)
+	local function Step(row, relaxHolds, forcedFeet)
+		local cols, startsHold = RowCols(row)
+		local options = ForceOptions(RowOptions(cols), cols, forcedFeet)
 		local held = relaxHolds and {} or row.held
 		local dt = prevTime and (row.time - prevTime) or 10
 		local best = {}
-		local startsHold = {}
-		for _, note in ipairs(row.notes) do
-			if note.endTime and note.endTime > row.time then startsHold[note.col] = true end
-		end
-		local function Holding(steps, owned)
-			if #owned > 0 then return true end
-			for _, c in ipairs(steps) do if startsHold[c] then return true end end
-			return false
-		end
 
 		for _, s in ipairs(frontier) do
-			local lOwned, rOwned = {}, {}
-			for _, c in ipairs(held) do
-				if Covers(s.l, c) then lOwned[#lOwned+1] = c
-				elseif Covers(s.r, c) then rOwned[#rOwned+1] = c end
-			end
-			for _, opt in ipairs(options) do
-				local nl = Resolve(PL, s.l, opt.left, lOwned)
-				local nr = Resolve(PL, s.r, opt.right, rOwned)
-				if nl and nr then
-					if #opt.left == 0 then nl = Displace(PL, nl, nr) end
-					if #opt.right == 0 then nr = Displace(PL, nr, nl) end
-					if nl and nr then
-						local last = (#opt.left > 0 and 1 or 0) + (#opt.right > 0 and 2 or 0)
-						local cost = s.cost + TransitionCost(W, s, nl, nr, opt, lOwned, rOwned, dt)
-						local facing = s.facing
-						if trackFacing then
-							facing = NextFacing(s, nl, nr, dt)
-							local away = math.abs(WrapDeg(facing)) - W.FACE_LIMIT
-							if away > 0 then cost = cost + W.FACE_AWAY * away / 30 end
-						end
-						local key = (nl.id * 1000 + nr.id) * 4 + last
-						local cur = best[key]
-						if not cur or cost < cur.cost then
-							best[key] = {
-								l = nl, r = nr, last = last, cost = cost, facing = facing,
-								prev = s, opt = opt, lOwned = lOwned, rOwned = rOwned, dt = dt,
-								lHolding = Holding(opt.left, lOwned),
-								rHolding = Holding(opt.right, rOwned),
-							}
-						end
+			Expand(PL, W, s, options, held, startsHold, dt,
+				function(opt, nl, nr, last, stepCost, lOwned, rOwned, lHolding, rHolding)
+					local cost = s.cost + stepCost
+					local facing = s.facing
+					if trackFacing then
+						facing = NextFacing(s, nl, nr, dt)
+						local away = math.abs(WrapDeg(facing)) - W.FACE_LIMIT
+						if away > 0 then cost = cost + W.FACE_AWAY * away / 30 end
 					end
-				end
-			end
+					local key = (nl.id * 1000 + nr.id) * 4 + last
+					local cur = best[key]
+					if not cur or cost < cur.cost then
+						best[key] = {
+							l = nl, r = nr, last = last, cost = cost, facing = facing,
+							prev = s, opt = opt, lOwned = lOwned, rOwned = rOwned, dt = dt,
+							lHolding = lHolding, rHolding = rHolding,
+						}
+					end
+				end)
 		end
 
 		local nextFrontier = {}
@@ -600,8 +674,9 @@ function Solver.Solve(rows, layoutName, yield, weights)
 	end
 
 	for i, row in ipairs(rows) do
-		local nextFrontier = Step(row, false)
-		if #nextFrontier == 0 then nextFrontier = Step(row, true) end
+		local forcedFeet = forced and forced[i]
+		local nextFrontier = Step(row, false, forcedFeet)
+		if #nextFrontier == 0 then nextFrontier = Step(row, true, forcedFeet) end
 		if #nextFrontier == 0 then
 			-- Not physically playable with two feet (5+ panels); leave unassigned.
 			nextFrontier = {}

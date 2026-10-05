@@ -222,6 +222,10 @@ local function CtrlF()
 end
 -- A pad press: physical button + its menu meaning (pad Up/Down double as MenuUp/MenuDown).
 local MENU_OF = { Left = "MenuLeft", Right = "MenuRight", Up = "MenuUp", Down = "MenuDown", Start = "Start", Back = "Back" }
+local function Release(button, controller)
+	return Send({ type = "InputEventType_Release", button = button, GameButton = MENU_OF[button],
+		PlayerNumber = PLAYER_1, controller = controller or "GameController_1", DeviceInput = { button = "x" } })
+end
 local function Press(button, controller)
 	return Send({ type = "InputEventType_FirstPress", button = button, GameButton = MENU_OF[button],
 		PlayerNumber = PLAYER_1, controller = controller or "GameController_1", DeviceInput = { button = "x" } })
@@ -380,7 +384,8 @@ for i = 1, 9 do
 	if Visible(item) then menuItems[#menuItems+1] = item:GetChild("Label").text .. " - " .. item:GetChild("Detail").text end
 end
 print("Trainer sections:\n    " .. table.concat(menuItems, "\n    "))
-check(#menuItems >= 1 and menuItems[1]:find("Whole chart"), "whole chart item")
+check(#menuItems >= 2 and menuItems[1]:find("Your footing") and menuItems[2]:find("Whole chart"),
+	"the list should start with Your footing, then Whole chart")
 
 check(Press("Back") == true and topScreen.leftTo == "ScreenPlayerOptions", "Back in the menu should go to Player Options")
 topScreen.leftTo = nil   -- (the fake screen stays, so the rest of the test can continue)
@@ -474,7 +479,7 @@ check(Visible(menu), "Back should show the menu")
 print("Trainer: restart/back ok; sounds played: " .. #played)
 
 -- ---------------------------------------------------------------- whole chart: demos, body, explanations
-Press("Up"); Press("Up")   -- menu cursor to "Whole chart"
+Press("Up")   -- menu cursor to "Whole chart"
 Press("Start")
 local helps, animated, steps = {}, 0, 0
 local crossFront, crossBehind, bodyTurns, legChecks = nil, nil, 0, 0
@@ -544,7 +549,7 @@ Press("Back")   -- whole chart finished -> section list
 check(Visible(menu), "Back should show the menu")
 -- pick the first tricky section that can be footed more than one way
 local target, ways
-for i = 2, 9 do
+for i = 3, 9 do
 	local item = menu:GetChild("Item" .. i)
 	local n = Visible(item) and tonumber((item:GetChild("Detail").text or ""):match("(%d+) ways"))
 	if n then target, ways = i, n break end
@@ -615,5 +620,179 @@ else
 		Press("Down")
 	end
 end
+
+-- ---------------------------------------------------------------- your own footing
+local own = tp:GetChild("Own")
+local function MenuTo(index)
+	local cur = math.floor((menu:GetChild("Cursor").py - 126) / 30 + 1.5)
+	for _ = cur, index - 1 do Press("Down") end
+	for _ = index, cur - 1 do Press("Up") end
+end
+local function OwnLabels()
+	local labels = {}
+	for i = 1, 4 do
+		local c = own:GetChild("Choice" .. i)
+		if Visible(c) then labels[#labels+1] = c:GetChild("Label").text end
+	end
+	return labels
+end
+local function OwnTo(text)
+	for k, label in ipairs(OwnLabels()) do
+		if label:find(text, 1, true) then
+			local cur = math.floor((own:GetChild("Cursor").py - 170) / 40 + 1.5)
+			for _ = cur, k - 1 do Press("Down") end
+			for _ = k, cur - 1 do Press("Up") end
+			return true
+		end
+	end
+	error("FAIL: no choice " .. text .. " in " .. table.concat(OwnLabels(), " / "))
+end
+local function SavedFile()
+	for path, text in pairs(written) do
+		if path:find("^/Save/FootGuide/custom%-") then return path, text end
+	end
+end
+local function RunLoading()
+	for _ = 1, 3000 do
+		if Visible(menu) then return end
+		RunUpdates(troot)
+	end
+	error("FAIL: analysis never finished")
+end
+
+-- 1. Start from the recommended footing and edit one step.
+MenuTo(1)
+check(menu:GetChild("Item1"):GetChild("Label").text == "Your footing", "first item should be Your footing")
+Press("Start")
+check(Visible(own), "Start on Your footing should open its choices")
+print("Your footing choices (none yet): " .. table.concat(OwnLabels(), " / "))
+OwnTo("Start from the recommended")
+Press("Start")
+local inst0 = drill:GetChild("Instruction").text
+check(drill:GetChild("Progress").text:find("Your footing   Step 1 /"), "editor progress: " .. tostring(drill:GetChild("Progress").text))
+Press("Right")
+local inst1 = drill:GetChild("Instruction").text
+check(inst1 ~= inst0, "Left/Right should change the feet of the step")
+print("Editor: step 1 '" .. inst0 .. "' -> '" .. inst1 .. "'")
+Press("Down"); Press("Down"); Press("Up")
+check(drill:GetChild("Progress").text:find("Step 2 /"), "Up/Down should move between steps")
+Press("Back")   -- save
+RunLoading()
+local path, text = SavedFile()
+check(path and text:find("\n1 [%-%d%.]+ [LR]+ !"), "edited step should be saved with a '!'")
+check(menu:GetChild("Item1"):GetChild("Detail").text:find("steps set"), "Your footing should show steps set")
+MenuTo(4)
+check(menu:GetChild("Footing").text:find("Your footing"), "Your footing should be offered (and picked) in sections: "
+	.. menu:GetChild("Footing").text)
+print("Saved to " .. path .. "; sections now offer: " .. menu:GetChild("Footing").text)
+
+-- 2. Record it by dancing (a dancer who keeps their feet on the panels).
+local function ColButton(c) return BUTTONS[(c - 1) % 4 + 1], c > 4 and "GameController_2" or "GameController_1" end
+local function PressCol(c) Press(ColButton(c)) end
+local function ReleaseCol(c) Release(ColButton(c)) end
+MenuTo(1); Press("Start")
+OwnTo("Record it by dancing")
+Press("Start")
+check(drill:GetChild("Instruction").text:find("LEFT foot on"), "recording should start by asking for the stance: "
+	.. drill:GetChild("Instruction").text)
+print("Calibration: " .. drill:GetChild("Instruction").text)
+-- stand on the start panels (single: Left + Right; doubles: the two middle panels)
+local startL, startR = (n > 4) and 4 or 1, (n > 4) and 5 or 4
+PressCol(startL); PressCol(startR)
+TFrames(0.7)
+check(not drill:GetChild("Instruction").text:find("Stand"), "standing still should start the recording")
+local startsAtRecord = #music.starts
+check(startsAtRecord > 0, "the music should play while recording")
+-- dance: feet alternate, each foot stays on its panel until it moves
+local foot = { L = startL, R = startR }       -- column each foot is on
+local nextFoot = "R"
+local recorded = 0
+for _ = 1, 40 do
+	WaitForLine()
+	local cols = CurrentColumns()
+	if #cols == 0 then break end
+	if #cols == 1 then
+		local f, target = nextFoot, cols[1]
+		local other = (f == "L") and "R" or "L"
+		if foot[other] == target then ReleaseCol(target); foot[other] = nil end   -- footswitch: make room
+		if foot[f] then ReleaseCol(foot[f]) end
+		PressCol(target); foot[f] = target
+		nextFoot = other
+	else
+		for f, c in pairs(foot) do ReleaseCol(c); foot[f] = nil end
+		PressCol(cols[1]); foot.L = cols[1]
+		PressCol(cols[2]); foot.R = cols[2]
+	end
+	recorded = recorded + 1
+end
+print("Recording: " .. drill:GetChild("Progress").text)
+check(drill:GetChild("Progress").text:find("Tracking: %d+%% sure"), "recording should show the tracking confidence")
+Press("Back")   -- stop and keep what's recorded
+RunLoading()
+path, text = SavedFile()
+local lines = 0
+for _ in text:gmatch("\n%d+ [%-%d%.]+ [LR]+ [%.%?!]") do lines = lines + 1 end
+check(lines >= 40, ("the recorded steps should be saved (%d lines)"):format(lines))
+print(("Recording stopped after %d steps; file has %d steps; menu says: %s"):format(recorded, lines,
+	menu:GetChild("Item1"):GetChild("Detail").text))
+
+-- 2b. A dancer who hovers (taps and lifts) gives the tracker less to go on,
+-- so it may ask to recalibrate: standing on the start panels must resume.
+MenuTo(1); Press("Start")
+OwnTo("Record it by dancing")
+Press("Start")
+PressCol(startL); PressCol(startR)
+TFrames(0.7)
+ReleaseCol(startL); ReleaseCol(startR)
+local prompts, resumed, taps = 0, 0, 0
+for _ = 1, 300 do
+	WaitForLine()
+	if drill:GetChild("Instruction").text:find("lost track") then
+		prompts = prompts + 1
+		PressCol(startL); PressCol(startR)
+		TFrames(0.7)
+		if not drill:GetChild("Instruction").text:find("lost track") then resumed = resumed + 1 end
+		ReleaseCol(startL); ReleaseCol(startR)
+	else
+		local cols = CurrentColumns()
+		if #cols == 0 then break end
+		-- tap and lift: the pad never shows a foot resting anywhere
+		for _, c in ipairs(cols) do PressCol(c) end
+		TFrames(0.05)
+		for _, c in ipairs(cols) do ReleaseCol(c) end
+		taps = taps + 1
+	end
+end
+print(("Hovering dancer: %d steps, asked to recalibrate %d times, resumed %d"):format(taps, prompts, resumed))
+check(prompts == resumed, "after recalibrating, recording should carry on")
+Press("Back")
+RunLoading()
+
+-- 3. Edit: Start jumps to steps marked '?'
+MenuTo(1); Press("Start")
+OwnTo("Edit it step by step")
+Press("Start")
+local unsure = tonumber(drill:GetChild("Progress").text:match("(%d+) marked"))
+if unsure and unsure > 0 then
+	Press("Start")
+	check(drill:GetChild("Help").text:find("Marked '%?'"), "Start should jump to a step marked '?'")
+	Press("Right")   -- fix it
+	check(tonumber(drill:GetChild("Progress").text:match("(%d+) marked")) == unsure - 1, "fixing a '?' step should clear its mark")
+	print(("Editor: %d steps marked '?'; jumped to one and fixed it"):format(unsure))
+else
+	print("Editor: no steps marked '?' in this recording")
+end
+Press("Back")
+RunLoading()
+
+-- 4. Delete it.
+MenuTo(1); Press("Start")
+OwnTo("Delete it")
+Press("Start")
+RunLoading()
+check(menu:GetChild("Item1"):GetChild("Detail").text:find("record or edit"), "after deleting, Your footing should be empty again")
+MenuTo(4)
+check(not menu:GetChild("Footing").text:find("Your footing"), "a deleted footing shouldn't be offered any more")
+print("Delete: ok")
 
 print("SMOKE OK")

@@ -67,7 +67,8 @@ Simply Love/
 │   ├── FootGuide.lua
 │   └── FootGuide/
 │       ├── Solver.lua
-│       └── Trainer.lua
+│       ├── Trainer.lua
+│       └── Recorder.lua
 └── Scripts/
     └── FootGuide-Settings.lua
 ```
@@ -162,7 +163,7 @@ This removes FootGuide's files and takes its edits back out of `metrics.ini` and
 1. Delete `Modules/FootGuide.lua`, `Modules/FootGuide/` and `Scripts/FootGuide-Settings.lua`.
 2. Undo the edits above, or restore your backups of `metrics.ini` and `en.ini`.
 
-Your saved settings live in `Save/FootGuide.txt` in ITGmania's data folder. Delete that file too if you want them gone.
+Your saved settings live in `Save/FootGuide.txt`, and your own footings in the `Save/FootGuide/` folder, both in ITGmania's data folder. Delete them too if you want them gone.
 
 ## Troubleshooting
 

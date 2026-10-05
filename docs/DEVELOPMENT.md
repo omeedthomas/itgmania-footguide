@@ -7,6 +7,7 @@ mod/                          everything that gets installed, laid out like the 
   Modules/FootGuide.lua         the module: chart loading, gameplay badges / side panel, Ctrl+F, trainer routing
   Modules/FootGuide/Solver.lua  the footing solver (pure Lua 5.1, no game dependencies)
   Modules/FootGuide/Trainer.lua the trainer screen's actors and logic
+  Modules/FootGuide/Recorder.lua the foot tracker for "Your footing" + its save format (pure Lua)
   Scripts/FootGuide-Settings.lua per-player mode + the Player Options row
 install.ps1, uninstall.ps1    Windows installer / uninstaller
 tools/theme-patch.ps1         the file list and the metrics.ini / en.ini edits, shared by both scripts
@@ -67,6 +68,42 @@ Some reference results:
 
 These are checked by `npm test`.
 
+### The foot tracker (Recorder.lua)
+
+A pad reports only which panels are pressed and released. The tracker keeps a beam of hypotheses (states from `Solver.NewStepper`). When a row is completed, it extends each hypothesis by each possible option and scores it as:
+
+```
+log p += -stepCost / TEMPERATURE  +  evidence
+```
+
+The evidence comes from the pad:
+- `-PLANTED` (12) if a foot "moved" while its previous panel is still held and isn't part of the step;
+- `+LIFTED` (1.5) if the moving foot let go of its panel just before the press;
+- `-LIFTED/2` if a foot let go but supposedly didn't step;
+- `-CROSSED_JUMP` (2) for a jump that lands crossed.
+
+`PLANTED` is larger than any step cost the tracker will see, so a held panel always wins. The recorded footing is the best chain of hypotheses (Viterbi), so later evidence can fix earlier steps. Each row's certainty is the share of that row's beam that agrees.
+
+**Confidence** is the probability that the feet are where the best hypothesis puts them, summed over hypotheses with the same placements. The tracker asks for recalibration when confidence stays below `THRESHOLD` (0.6) for `LOW_STEPS` (3) rows, or drops below `VERY_LOW` (0.3).
+
+`tests/recorder.lua` drives it with simulated dancers:
+- **rest:** feet stay on their panels until they move;
+- **tap:** every panel is released 80ms after it's hit.
+
+Each style dances three true footings (recommended, face forward, footswitches), and the test asserts accuracy, how many errors go unmarked, and how many recalibrations happen. A tapping dancer's unusual choices (e.g. deliberate doublesteps) are physically indistinguishable on a pad, so those cases are reported, not asserted.
+
+### Your footing (file format)
+
+`Save/FootGuide/custom-<hash of the chart key>.txt`:
+
+```
+FootGuide custom footing 1
+chart <simfile>|<stepstype>|<difficulty>|<description>|<turn mapping>
+<row> <beat> <feet> <flag>      e.g. "12 16.5000 L ."    flag: "." recorded, "?" unsure, "!" set by hand
+```
+
+Rows not listed are left to the solver. Lines whose beat no longer matches the chart are ignored.
+
 ### Footing styles
 
 `Solver.Styles` lists alternative ways to foot a chart, as overrides of `Solver.Weights` passed to `Solver.Solve(rows, layout, yield, weights)`:
@@ -108,6 +145,9 @@ npm test
 # Paths to songs are relative to the first argument.
 node tests/run.js tests/module_smoke.lua "C:/Games/ITGmania" "/Songs/Pack/Song/Song.ssc" StepsType_Dance_Single Difficulty_Hard
 node tests/run.js tests/module_smoke.lua "C:/Games/ITGmania" "/Songs/Pack/Song/Song.ssc" StepsType_Dance_Double Difficulty_Hard "Mirror, Reverse"
+
+# The foot tracker with simulated dancers (on any chart).
+node tests/run.js tests/recorder.lua "C:/Games/ITGmania/Songs/Pack/Song/Song.sm" Hard
 
 # Compare against ITGmania's own technique counts. The arguments are: the song cache,
 # the folders that contain Songs/ (separated by ;), max songs, "verbose" or "",

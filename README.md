@@ -10,6 +10,7 @@ FootGuide fills that gap:
 
 - **It finds the footing.** For any dance single or double chart, it searches every way of placing your feet and picks the one that flows best. It avoids doublesteps, keeps crossovers to where they're needed, and handles holds, jumps, brackets and footswitches. This is the same idea ITGmania uses internally to count crossovers and footswitches. FootGuide's results were tuned to agree with ITGmania's own counts on hundreds of charts.
 - **It shows you while you play,** without cluttering the screen: a small **L** or **R** rides on each arrow in your own notefield. A "tricky only" mode marks just the hard spots.
+- **It learns your footing.** Record how *you* dance a chart. The trainer tracks your feet from the pad's presses, then lets you fix any step by hand and practise your own footing like any other.
 - **It teaches the hard parts.** The trainer finds the trickiest sections of a chart. It animates each move on a big pad and explains footswitches, crossovers and brackets in plain words. Then it lets you drill them with the song playing and pausing whenever you haven't taken the next step yet.
 
 ## What you get
@@ -57,6 +58,26 @@ The badges follow your speed mod, Mini, Reverse, notefield offset and Hidden/Sud
    Press the wrong panel and it buzzes and counts a mistake.
 4. **Repeat until clean.** The trainer counts your clean runs in a row. **Back** returns to the section list, and from there to Player Options for the same song, where you can start the trainer again or switch Foot Guide to another mode and play the song.
 
+### Your own footing
+
+The top item in the trainer's list is **Your footing**. It offers:
+
+- **Record it by dancing.** Stand with your left foot on Left and your right foot on Right; the panels light up to show where. Then dance the whole chart your way, with the music waiting for each step as usual. The pad shows where it thinks your feet are, along with how sure it is.
+
+  **How it tracks your feet:** a dance pad only knows which panels are pressed, not which foot is on them. So FootGuide works it out from clues:
+  - a foot that's **still standing on a panel** keeps that panel pressed, so it can't be the foot that just stepped;
+  - a foot that **lets go of its panel** just before an arrow is pressed is probably the one that moved;
+  - and where the clues run out, it uses which footing is **physically natural**.
+
+  It keeps several guesses at once, so a clear clue a few steps later can correct an earlier step. If its confidence stays low, the music waits and it asks you to stand on Left and Right again to recalibrate.
+
+  **Tip: keep your feet resting on the panels between steps.** Hovering feet don't press anything, so the pad can't tell them apart. In tests with simulated dancers, feet that rest on the panels were read 91-100% correctly. With hovering feet, unusual choices (like a deliberate doublestep) can't be told apart from the natural footing.
+- **Edit it step by step.** Up/Down moves between steps, and Left/Right changes which foot takes each arrow (including brackets). Steps the recording wasn't sure about are marked **?**, and **Start** jumps to the next one. Back saves.
+- **Start from the recommended footing, then edit.** Use this if you mostly agree with the recommended footing and only do a few steps differently.
+- **Delete it.**
+
+Your footing is saved per chart, in `Save/FootGuide/` in ITGmania's data folder. In every section it's offered as **Your footing**, and chosen by default. You practise it with the same moving feet, body and tips as the built-in footings. The solver works out the brackets, techniques and body turns around your choices.
+
 A good learning routine:
 1. Learn a section in the trainer at a **low Music Rate**, letting it pause as often as you need.
 2. Raise the rate until you get it clean without pauses.
@@ -81,7 +102,7 @@ Use your own ITGmania folder: the one that contains `Themes`. Then restart ITGma
 
 ## Limitations
 
-- **It can't see your feet.** Dance pads only report which panel was pressed. FootGuide shows you good footing to follow, and the trainer checks that you press the right *panels*, but nothing can check which *foot* you used.
+- **It can't see your feet directly.** Dance pads only report which panel was pressed. When you record your own footing, FootGuide infers your feet from which panels stay pressed and when they're let go. That works well if your feet rest on the panels, but it can only guess when they hover, so check the steps marked "?". During practice, the trainer checks that you press the right *panels*, not which foot you used.
 - **"Best" footing is a model.** Some patterns have more than one good answer, such as jumping vs bracketing an adjacent jump. FootGuide picks one consistent style, close to how ITGmania counts techniques.
 - **Unsupported options:**
   - Shuffle and the Left, Right and Backwards turn mods (the remapped chart can't be predicted). Mirror is supported.

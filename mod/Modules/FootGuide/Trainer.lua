@@ -8,17 +8,23 @@
 -- dotted path to where it lands, and for footswitches the foot already on
 -- the panel visibly lifts off as the other one lands.
 --
+-- "Your footing" (top of the list): record your own footing by dancing the
+-- chart (the pad presses tell the tracker in Recorder.lua where your feet
+-- are), fix it step by step in the editor, and then practise it like any
+-- other footing.
+--
 -- Loaded by Modules/FootGuide.lua, which passes in shared helpers.
 
 local ctx = ...
-local Solver = ctx.Solver
+local Solver, Recorder = ctx.Solver, ctx.Recorder
 local StartAnalysis, TECHS = ctx.StartAnalysis, ctx.TECHS
 local PadDef, SetupPad, Arrow, FootColor = ctx.PadDef, ctx.SetupPad, ctx.Arrow, ctx.FootColor
 local ROTATION, TechColor, WarnColor = ctx.ROTATION, ctx.TechColor, ctx.WarnColor
 
 local SECTION_MEASURES = 2
-local MAX_SECTIONS     = 8
-local MENU_ITEMS       = MAX_SECTIONS + 1
+local MAX_SECTIONS     = 7
+local MENU_ITEMS       = MAX_SECTIONS + 2   -- + "Your footing" and "Whole chart"
+local STANCE_SECONDS   = 0.5    -- how long to stand on Left + Right to (re)calibrate
 local UPCOMING         = 6      -- rows in the step-by-step "next steps" list
 local MAX_COLS         = 8
 local DOTS_PER_FOOT    = 6
@@ -196,7 +202,44 @@ local function AddVariants(sections, results)
 			end
 		end
 		section.variantIndex = 1
+		-- the player's own footing, offered (and picked) first after the recommended one
+		if results.custom then
+			local sum = Summarize(results.custom, section.first, section.last)
+			table.insert(section.variants, 2, { style = results.custom.style, result = results.custom, summary = sum.summary })
+			section.variantIndex = 2
+		end
 	end
+end
+
+-- Every way to split a row's arrows between the feet (at most 2 per foot,
+-- and two arrows for one foot only if a bracket can reach them).
+local function FeetChoices(layout, cols)
+	local choices = {}
+	for mask = 0, 2 ^ #cols - 1 do
+		local feet, byFoot, m = {}, { L = {}, R = {} }, mask
+		for k = 1, #cols do
+			local f = (m % 2 == 0) and "L" or "R"
+			m = math.floor(m / 2)
+			feet[k] = f
+			table.insert(byFoot[f], cols[k])
+		end
+		local ok = true
+		for _, list in pairs(byFoot) do
+			if #list > 2 then ok = false end
+			if #list == 2 then
+				local a, b = layout.cols[list[1]], layout.cols[list[2]]
+				if math.sqrt((a[1] - b[1]) ^ 2 + (a[2] - b[2]) ^ 2) > 1.5 then ok = false end
+			end
+		end
+		if ok then choices[#choices+1] = table.concat(feet) end
+	end
+	table.sort(choices, function(x, y)
+		-- one foot each first, then brackets
+		local function score(f) local _, l = f:gsub("L", "") return math.abs(l - (#f - l)) end
+		if score(x) ~= score(y) then return score(x) < score(y) end
+		return x < y
+	end)
+	return choices
 end
 
 local function HoldsOf(result)
@@ -408,6 +451,20 @@ local function TrainerPanel(pn)
 	end
 	af[#af+1] = menu
 
+	-- "Your footing" choices
+	local own = Def.ActorFrame{ Name = "Own" }
+	own[#own+1] = Text("Heading", "Common Bold", 0.6, function(self) self:y(84):settext("YOUR FOOTING") end)
+	own[#own+1] = Text("Info", "Common Normal", 0.6, function(self) self:y(112):diffusealpha(0.85):wrapwidthpixels((W - 60) / 0.6) end)
+	own[#own+1] = Def.Quad{ Name = "Cursor", InitCommand = function(self) self:zoomto(W - 120, 30):diffuse(1, 1, 1, 0.12) end }
+	for i = 1, 4 do
+		own[#own+1] = Def.ActorFrame{
+			Name = "Choice" .. i,
+			Text("Label", "Common Normal", 0.75, function(self) self:maxwidth((W - 140) / 0.75) end),
+		}
+	end
+	own[#own+1] = Text("About", "Common Normal", 0.56, function(self) self:y(370):diffuse(TechColor):wrapwidthpixels((W - 60) / 0.56) end)
+	af[#af+1] = own
+
 	-- Drill
 	local dots = Def.ActorFrame{ Name = "Dots" }
 	for f = 1, 2 do
@@ -491,7 +548,9 @@ local function TrainerPanel(pn)
 	local function ShowPhase(phase)
 		s.phase = phase
 		Child("Menu"):visible(phase == "menu")
-		Drill():visible(phase == "drill" or phase == "done")
+		Child("Own"):visible(phase == "own")
+		Drill():visible(phase == "drill" or phase == "done" or phase == "calibrate" or phase == "record"
+			or phase == "recalibrate" or phase == "edit")
 		Child("Status"):visible(phase == "loading" or phase == "error")
 		if phase == "menu" then
 			SetHint("Up/Down: section   Left/Right: other ways to foot it   Start: practice   Back: options")
@@ -502,6 +561,14 @@ local function TrainerPanel(pn)
 			SetHint("Start: go again   Back: choose another section")
 		elseif phase == "error" then
 			SetHint("Back: return to options")
+		elseif phase == "own" then
+			SetHint("Up/Down: choose   Start: go   Back: sections")
+		elseif phase == "calibrate" or phase == "recalibrate" then
+			SetHint("Stand on the glowing arrows: blue for your LEFT foot, orange for your RIGHT   Back: stop")
+		elseif phase == "record" then
+			SetHint("Dance it your way; the music waits for each step   Back: stop and keep what's recorded")
+		elseif phase == "edit" then
+			SetHint("Up/Down: step   Left/Right: change feet   Start: next '?'   Back: save")
 		end
 	end
 
@@ -521,6 +588,11 @@ local function TrainerPanel(pn)
 
 		-- the highlighted section's footing; Left/Right picks another way through it
 		local section = s.sections[s.menuIndex]
+		if section.own then
+			M:GetChild("Footing"):settext("Record your own footing by dancing it, or edit it step by step")
+			M:GetChild("FootingInfo"):settext("Then practise it in any section: it's offered as \"Your footing\".  Press Start.")
+			return
+		end
 		local variant = section.variants[section.variantIndex]
 		local ways = #section.variants
 		if ways > 1 then
@@ -707,7 +779,7 @@ local function TrainerPanel(pn)
 	local function DrawLane()
 		local Ln = Drill():GetChild("Lane")
 		local k = 0
-		if s.phase == "drill" then
+		if s.phase == "drill" or s.phase == "record" then
 			for idx = s.i, s.section.last do
 				local row = s.rows[idx]
 				local y = s.receptorY + (row.time - s.clock) / s.rate * LANE_PX_PER_SEC
@@ -721,7 +793,7 @@ local function TrainerPanel(pn)
 					local pressed = (idx == s.i) and s.pressed[note.col]
 					actor:GetChild("Arrow"):rotationz(ROTATION[s.layout.dirs[note.col]])
 						:diffuse(pressed and Color.White or FootColor(note.foot))
-					actor:GetChild("Letter"):settext(note.foot or "?")
+					actor:GetChild("Letter"):settext(note.foot or "")
 				end
 			end
 		end
@@ -742,6 +814,321 @@ local function TrainerPanel(pn)
 		DrawStep()
 		if s.music then DrawLane() else DrawList() end
 		DrawProgress()
+	end
+
+	-- -----------------------------------------------------------------------
+	-- Your own footing: saving, the choices, recording and editing
+
+	local function OwnSummary()
+		if not s.custom then return 0, 0 end
+		local set, unsure = 0, 0
+		for _, f in pairs(s.custom) do
+			set = set + 1
+			if f.flag == "?" then unsure = unsure + 1 end
+		end
+		return set, unsure
+	end
+
+	local function SaveOwn()
+		local path = Recorder.FileName(s.chartKey)
+		if s.custom and next(s.custom) then
+			ctx.WriteFile(path, Recorder.Serialize(s.chartKey, s.custom, s.chartRows))
+		else
+			s.custom = nil
+			ctx.WriteFile(path, "FootGuide custom footing 1\nchart " .. s.chartKey .. "\n")   -- (empty = deleted)
+		end
+	end
+
+	-- Re-run the analysis so "Your footing" reflects the latest recording/edits
+	-- (the other footings are cached, so this only re-solves yours).
+	local function Reanalyze()
+		s.StartJobs()
+	end
+
+	-- The feet currently set for a row: yours if set, otherwise the recommended.
+	local function FeetFor(i)
+		local mine = s.custom and s.custom[i]
+		if mine then return mine.feet, mine.flag end
+		local row = s.results.standard.rows[i]
+		local f = ""
+		for _, note in ipairs(row.notes) do f = f .. (note.foot or "?") end
+		return f, nil
+	end
+
+	local function OwnChoices()
+		local set, unsure = OwnSummary()
+		local list = { { label = "Record it by dancing", action = "record",
+			about = "Stand on Left + Right, then dance the whole chart your way; the music waits for each step. " ..
+				"Keep your feet resting on the panels between steps so I can tell them apart." } }
+		if s.custom then
+			list[#list+1] = { label = ("Edit it step by step  (%d to check)"):format(unsure), action = "edit",
+				about = "Go through the steps and change which foot takes each arrow. Steps marked '?' are ones the recording wasn't sure about." }
+			list[#list+1] = { label = "Replace it with the recommended footing", action = "copy",
+				about = "Start over from the recommended footing, then edit it." }
+			list[#list+1] = { label = "Delete it", action = "delete", about = "Remove your footing for this chart." }
+		else
+			list[#list+1] = { label = "Start from the recommended footing, then edit", action = "copy",
+				about = "Copy the recommended footing and change the steps you do differently." }
+		end
+		return list
+	end
+
+	local function DrawOwn()
+		local O = Child("Own")
+		local set, unsure = OwnSummary()
+		O:GetChild("Info"):settext(s.custom
+			and ("You have your own footing for this chart: %d steps set, %d marked '?' to check."):format(set, unsure)
+			or "You haven't made your own footing for this chart yet.")
+		s.ownChoices = OwnChoices()
+		s.ownIndex = math.min(s.ownIndex or 1, #s.ownChoices)
+		for i = 1, 4 do
+			local c = s.ownChoices[i]
+			local item = O:GetChild("Choice" .. i)
+			item:visible(c ~= nil):y(170 + (i - 1) * 40)
+			if c then item:GetChild("Label"):settext(c.label) end
+		end
+		O:GetChild("Cursor"):y(170 + (s.ownIndex - 1) * 40)
+		O:GetChild("About"):settext(s.ownChoices[s.ownIndex].about)
+	end
+
+	-- The pad lights a row's arrows in each foot's colour (no feet drawn).
+	local function GlowRow(row, feet)
+		local notes = {}
+		for k, note in ipairs(row.notes) do notes[k] = { col = note.col, foot = feet and feet:sub(k, k) or nil } end
+		s.pad.Show(nil, nil, { notes = notes }, false)
+	end
+
+	local function GlowStance()
+		local a, b = s.rec:StartPanels()
+		s.pad.Show(nil, nil, { notes = { { col = a, foot = "L" }, { col = b, foot = "R" } } }, false)
+	end
+
+	-- -- editing ---------------------------------------------------------------
+
+	local function DrawEdit()
+		local D = Drill()
+		local i = s.editIndex
+		local row = s.chartRows[i]
+		local feet, flag = FeetFor(i)
+		GlowRow(row, feet)
+		local words = {}
+		for k, note in ipairs(row.notes) do
+			words[#words+1] = FOOT_WORD[feet:sub(k, k)] .. " foot: " .. PanelName(s.layout, note.col)
+		end
+		D:GetChild("Instruction"):settext(table.concat(words, "      "))
+		D:GetChild("Help"):settext(flag == "?" and "Marked '?': the recording wasn't sure about this step. Left/Right to fix it."
+			or (flag == nil and "Not set yet: following the recommended footing. Left/Right to change it." or ""))
+		local Lst = D:GetChild("List")
+		for r = 1, UPCOMING do
+			local rowAF = Lst:GetChild("Row" .. r)
+			local idx = i + r - 1
+			local shown = s.chartRows[idx]
+			rowAF:visible(shown ~= nil)
+			if shown then
+				local f, fl = FeetFor(idx)
+				local byCol = {}
+				for k, note in ipairs(shown.notes) do byCol[note.col] = f:sub(k, k) end
+				for c = 1, #s.layout.cols do
+					local note = rowAF:GetChild("Note" .. c)
+					note:visible(byCol[c] ~= nil)
+					if byCol[c] then
+						note:GetChild("Arrow"):diffuse(FootColor(byCol[c])):diffusealpha(fl == nil and 0.45 or (r == 1 and 1 or 0.75))
+						note:GetChild("Letter"):settext(byCol[c])
+					end
+				end
+				rowAF:GetChild("Tag"):settext(fl == "?" and "?" or ""):diffuse(WarnColor)
+			end
+		end
+		Lst:GetChild("Current"):visible(true)
+		local set, unsure = OwnSummary()
+		D:GetChild("Progress"):settext(("Your footing   Step %d / %d   %d marked '?'"):format(i, #s.chartRows, unsure))
+	end
+
+	local function BeginEdit()
+		s.custom = s.custom or {}
+		s.editIndex = 1
+		for i in ipairs(s.chartRows) do
+			if s.custom[i] and s.custom[i].flag == "?" then s.editIndex = i break end
+		end
+		Drill():GetChild("Result"):visible(false)
+		Drill():GetChild("List"):visible(true)
+		Drill():GetChild("Lane"):visible(false)
+		HideDots()
+		ShowPhase("edit")
+		DrawEdit()
+	end
+
+	local function EditChange(step)
+		local i = s.editIndex
+		local row = s.chartRows[i]
+		local cols = {}
+		for _, note in ipairs(row.notes) do cols[#cols+1] = note.col end
+		local choices = FeetChoices(s.layout, cols)
+		local current = FeetFor(i)
+		local at = 1
+		for k, c in ipairs(choices) do if c == current then at = k end end
+		s.custom[i] = { feet = choices[(at - 1 + step) % #choices + 1], flag = "!" }
+		DrawEdit()
+	end
+
+	local function NextUnsure()
+		local n = #s.chartRows
+		for k = 1, n do
+			local i = (s.editIndex + k - 1) % n + 1
+			if s.custom[i] and s.custom[i].flag == "?" then s.editIndex = i return end
+		end
+	end
+
+	local function FinishEdit()
+		if s.custom and not next(s.custom) then s.custom = nil end
+		SaveOwn()
+		Reanalyze()
+	end
+
+	-- -- recording -------------------------------------------------------------
+
+	local function BeginCalibration(phase)
+		StopAudio()
+		s.frozen = true
+		s.stanceSince = nil
+		GlowStance()
+		local D = Drill()
+		local a, b = s.rec:StartPanels()
+		local stance = ("LEFT foot on %s, RIGHT foot on %s"):format(PanelName(s.layout, a), PanelName(s.layout, b))
+		D:GetChild("Instruction"):settext(phase == "calibrate" and ("Stand with your " .. stance)
+			or ("I've lost track of your feet. Stand with your " .. stance))
+		D:GetChild("Help"):settext("Keep your feet resting on the panels between steps (don't hover) so I can tell which foot is which.")
+		ShowPhase(phase)
+	end
+
+	local function BeginRecording()
+		s.rec = Recorder.New(s.layoutName)
+		s.rows = s.chartRows
+		s.section = { first = 1, last = #s.chartRows, label = "Recording" }
+		s.i, s.pressed = 1, {}
+		s.recFacing = 0
+		s.recStepped = {}
+		Drill():GetChild("Result"):visible(false)
+		Drill():GetChild("List"):visible(false)
+		Drill():GetChild("Lane"):visible(true)
+		HideDots()
+		BeginCalibration("calibrate")
+	end
+
+	local function KeepRecording()
+		local got = s.rec:Footing()
+		if next(got) then
+			s.custom = s.custom or {}
+			for i, f in pairs(got) do
+				if f.feet then s.custom[i] = { feet = f.feet, flag = f.unsure and "?" or "." } end
+			end
+		end
+	end
+
+	local function StopRecording()
+		StopAudio()
+		s.stopAt = nil
+		KeepRecording()
+		SaveOwn()
+		Reanalyze()
+	end
+
+	local function DrawRecording()
+		local state = s.rec:BestState()
+		-- light the arrows to press in neutral grey (no foot yet: that's what we're recording)
+		local glow
+		if s.rows[s.i] then
+			glow = { notes = {} }
+			for k, note in ipairs(s.rows[s.i].notes) do glow.notes[k] = { col = note.col, foot = "?" } end
+		end
+		s.pad.Show(state.l, state.r, glow, false, s.pressed, s.recFacing)
+		local D = Drill()
+		D:GetChild("Instruction"):settext("Dance it your way")
+		D:GetChild("Help"):settext("The pad shows where I think your feet are.")
+		D:GetChild("Progress"):settext(("Recording   Step %d / %d   Tracking: %d%% sure   Recalibrated %d"):format(
+			math.min(s.i, #s.rows), #s.rows, math.floor(s.rec.confidence * 100 + 0.5), s.rec.calibrations - 1))
+	end
+
+	local function RecordRowDone()
+		local row = s.rows[s.i]
+		local before = s.rec:BestState()
+		s.rec:Step(s.i, row, Now())
+		local after = s.rec:BestState()
+		s.recFacing = Solver.Facing(after.l.x, after.l.y, after.r.x, after.r.y, s.recFacing,
+			before.l.x, before.l.y, before.r.x, before.r.y)
+		Play(SND_GOOD)
+		s.i, s.pressed = s.i + 1, {}
+		if s.i > #s.rows then
+			StopRecording()
+			return
+		end
+		if s.rec:NeedsRecalibration() then
+			BeginCalibration("recalibrate")
+			return
+		end
+		if s.frozen then
+			s.frozen = false
+			StartAudio()
+		end
+		DrawRecording()
+		DrawLane()
+	end
+
+	-- While recording, the next step counts whenever you take it: stepping
+	-- early is fine (your foot really moved, and the tracker already saw it).
+	local function RecordPress(col)
+		local row = s.rows[s.i]
+		if not row then return end
+		local needed = false
+		for _, note in ipairs(row.notes) do if note.col == col then needed = true end end
+		if not needed then return end   -- (still evidence for the tracker, but not this step)
+		s.pressed[col] = true
+		for _, note in ipairs(row.notes) do
+			if not s.pressed[note.col] then DrawRecording() return end
+		end
+		RecordRowDone()
+	end
+
+	-- Called every frame while waiting for the start stance.
+	local function CheckStance()
+		if s.rec:IsInStartStance() then
+			s.stanceSince = s.stanceSince or Now()
+			if Now() - s.stanceSince >= STANCE_SECONDS then
+				s.rec:Calibrate(Now())
+				s.recFacing = 0
+				if s.phase == "calibrate" then
+					s.clock = math.max(0, s.rows[1].time - PRE_ROLL * s.rate)
+				end
+				s.frozen = false
+				ShowPhase("record")
+				StartAudio()
+				DrawRecording()
+			end
+		else
+			s.stanceSince = nil
+		end
+	end
+
+	local function DoOwnChoice(action)
+		if action == "record" then
+			BeginRecording()
+		elseif action == "edit" then
+			BeginEdit()
+		elseif action == "copy" then
+			s.custom = {}
+			for i in ipairs(s.chartRows) do
+				local row = s.results.standard.rows[i]
+				local f = ""
+				for _, note in ipairs(row.notes) do f = f .. (note.foot or "L") end
+				s.custom[i] = { feet = f, flag = "." }
+			end
+			SaveOwn()
+			BeginEdit()
+		elseif action == "delete" then
+			s.custom = nil
+			SaveOwn()
+			Reanalyze()
+		end
 	end
 
 	-- -----------------------------------------------------------------------
@@ -832,6 +1219,21 @@ local function TrainerPanel(pn)
 			return
 		end
 		if s.stopAt and Now() >= s.stopAt then StopAudio(); s.stopAt = nil end
+		if s.phase == "calibrate" or s.phase == "recalibrate" then
+			CheckStance()
+			return
+		end
+		if s.phase == "record" then
+			if s.playing then s.clock = s.clockStart + (Now() - s.realStart) * s.rate end
+			local row = s.rows[s.i]
+			if row and not s.frozen and s.clock >= row.time then
+				s.clock = row.time
+				StopAudio()
+				s.frozen = true
+			end
+			DrawLane()
+			return
+		end
 		if s.phase ~= "drill" then return end
 
 		if s.music then
@@ -866,10 +1268,56 @@ local function TrainerPanel(pn)
 		local panel, menuButton = event.button, event.GameButton
 		local first = event.type == "InputEventType_FirstPress"
 		local repeating = event.type == "InputEventType_Repeat"
+		local released = event.type == "InputEventType_Release"
+
+		-- Recording: every panel press and release is evidence for the foot tracker.
+		if s.phase == "calibrate" or s.phase == "record" or s.phase == "recalibrate" then
+			if BUTTON_COL[panel] and (first or released) then
+				local col = BUTTON_COL[panel]
+				if #s.layout.cols > 4 and event.controller == "GameController_2" then col = col + 4 end
+				if first then s.rec:Press(col, Now()) else s.rec:Release(col, Now()) end
+				if first and s.phase == "record" then RecordPress(col) end
+				return true
+			end
+			if first and menuButton == "Back" then StopRecording() return true end
+			return first and menuButton == "Start"
+		end
+
 		if not (first or repeating) then return false end
 
-		if first and menuButton == "Back" and s.phase ~= "drill" and s.phase ~= "done" then
+		if first and menuButton == "Back" and s.phase ~= "drill" and s.phase ~= "done"
+		and s.phase ~= "own" and s.phase ~= "edit" then
 			LeaveScreen()   -- from the section list, or while loading / after an error
+			return true
+		end
+
+		if s.phase == "own" then
+			if menuButton == "MenuUp" or panel == "Up" then
+				s.ownIndex = math.max(1, s.ownIndex - 1); DrawOwn(); return true
+			elseif menuButton == "MenuDown" or panel == "Down" then
+				s.ownIndex = math.min(#s.ownChoices, s.ownIndex + 1); DrawOwn(); return true
+			elseif first and menuButton == "Start" then
+				DoOwnChoice(s.ownChoices[s.ownIndex].action); return true
+			elseif first and menuButton == "Back" then
+				ShowPhase("menu"); DrawMenu(); return true
+			end
+			return true
+		end
+
+		if s.phase == "edit" then
+			if menuButton == "MenuUp" or panel == "Up" then
+				s.editIndex = math.max(1, s.editIndex - 1); DrawEdit(); return true
+			elseif menuButton == "MenuDown" or panel == "Down" then
+				s.editIndex = math.min(#s.chartRows, s.editIndex + 1); DrawEdit(); return true
+			elseif first and (menuButton == "MenuLeft" or panel == "Left") then
+				EditChange(-1); return true
+			elseif first and (menuButton == "MenuRight" or panel == "Right") then
+				EditChange(1); return true
+			elseif first and menuButton == "Start" then
+				NextUnsure(); DrawEdit(); return true
+			elseif first and menuButton == "Back" then
+				FinishEdit(); return true
+			end
 			return true
 		end
 
@@ -880,11 +1328,19 @@ local function TrainerPanel(pn)
 				s.menuIndex = math.min(#s.sections, s.menuIndex + 1); DrawMenu(); return true
 			elseif first and (menuButton == "MenuLeft" or menuButton == "MenuRight" or panel == "Left" or panel == "Right") then
 				local section = s.sections[s.menuIndex]
-				local step = (menuButton == "MenuLeft" or panel == "Left") and -1 or 1
-				section.variantIndex = (section.variantIndex - 1 + step) % #section.variants + 1
+				if not section.own then
+					local step = (menuButton == "MenuLeft" or panel == "Left") and -1 or 1
+					section.variantIndex = (section.variantIndex - 1 + step) % #section.variants + 1
+				end
 				DrawMenu(); return true
 			elseif menuButton == "Start" and first then
-				BeginSection(s.menuIndex); return true
+				if s.sections[s.menuIndex].own then
+					s.ownIndex = 1
+					ShowPhase("own"); DrawOwn()
+				else
+					BeginSection(s.menuIndex)
+				end
+				return true
 			end
 			return false
 		end
@@ -915,10 +1371,35 @@ local function TrainerPanel(pn)
 		s.holds = HoldsOf(s.result)
 		s.sections = BuildSections(s.rows)
 		AddVariants(s.sections, s.results)
-		s.menuIndex = math.min(2, #s.sections)   -- the first tricky section, if any
+		local set, unsure = OwnSummary()
+		table.insert(s.sections, 1, {
+			own = true, label = "Your footing", variants = {},
+			detail = s.custom and ("%d steps set, %d to check"):format(set, unsure) or "record or edit your own",
+		})
+		s.menuIndex = s.menuIndex or math.min(3, #s.sections)   -- the first tricky section, if any
+		s.menuIndex = math.min(s.menuIndex, #s.sections)
 		SetupDrillLayout()
 		ShowPhase("menu")
 		DrawMenu()
+	end
+
+	-- (Re)start analysing: one job per footing style, plus your own footing.
+	function s.StartJobs()
+		s.jobs = {}
+		for _, style in ipairs(Solver.Styles) do
+			s.jobs[#s.jobs+1] = { key = style.key, job = StartAnalysis(pn, style.key) }
+		end
+		if s.custom then
+			s.jobs[#s.jobs+1] = { key = "custom", job = StartAnalysis(pn, "custom", Recorder.Forced(s.custom)) }
+		end
+		Child("Status"):settext("Analyzing chart...")
+		ShowPhase("loading")
+		if s.jobs[1].job.err then
+			Child("Status"):settext(s.jobs[1].job.err)
+			ShowPhase("error")
+		else
+			s.StepJobs()   -- goes straight to the menu if everything was cached
+		end
 	end
 
 	-- Analyse the chart once per footing style, one at a time, a little each frame.
@@ -969,18 +1450,13 @@ local function TrainerPanel(pn)
 		s.rate = (okRate and type(rate) == "number" and rate > 0) and rate or 1
 		s.music = s.musicPath ~= nil and s.musicPath ~= ""
 
-		s.jobs = {}
-		for _, style in ipairs(Solver.Styles) do
-			s.jobs[#s.jobs+1] = { key = style.key, job = StartAnalysis(pn, style.key) }
+		-- the chart's steps and your own saved footing for it
+		s.menuIndex, s.custom = nil, nil
+		s.chartRows, s.layoutName, s.chartKey = ctx.ChartRows(pn)
+		if s.chartRows then
+			s.custom = Recorder.Parse(ctx.ReadFile(Recorder.FileName(s.chartKey)), s.chartKey, s.chartRows)
 		end
-		Child("Status"):settext("Analyzing chart...")
-		ShowPhase("loading")
-		if s.jobs[1].job.err then
-			Child("Status"):settext(s.jobs[1].job.err)
-			ShowPhase("error")
-		else
-			s.StepJobs()   -- goes straight to the menu if everything was cached
-		end
+		s.StartJobs()
 		self:SetUpdateFunction(Update)
 	end
 
