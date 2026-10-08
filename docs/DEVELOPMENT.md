@@ -78,19 +78,19 @@ log p += -stepCost / TEMPERATURE  +  evidence
 
 The evidence comes from the pad:
 - `-PLANTED` (12) if a foot "moved" while its previous panel is still held and isn't part of the step;
-- `+LIFTED` (1.5) if the moving foot let go of its panel just before the press;
+- `+LIFTED` (1.5) if the moving foot let go of its panel just before the press (not counting a quick tap: a panel let go within `TAP` (0.15s) of being hit says nothing, since a tapping dancer lets go of every panel straight away);
 - `-LIFTED/2` if a foot let go but supposedly didn't step;
 - `-CROSSED_JUMP` (2) for a jump that lands crossed.
 
 `PLANTED` is larger than any step cost the tracker will see, so a held panel always wins. The recorded footing is the best chain of hypotheses (Viterbi), so later evidence can fix earlier steps. Each row's certainty is the share of that row's beam that agrees.
 
-**Confidence** is the probability that the feet are where the best hypothesis puts them, summed over hypotheses with the same placements. The tracker asks for recalibration when confidence stays below `THRESHOLD` (0.6) for `LOW_STEPS` (3) rows, or drops below `VERY_LOW` (0.3).
+**Confidence** is the probability that the feet are where the best hypothesis puts them, summed over hypotheses with the same placements. It's only shown; the tracker never stops to ask the player. Rows decided with certainty below `UNSURE` (0.65) are marked `?`.
 
 `tests/recorder.lua` drives it with simulated dancers:
 - **rest:** feet stay on their panels until they move;
 - **tap:** every panel is released 80ms after it's hit.
 
-Each style dances three true footings (recommended, face forward, footswitches), and the test asserts accuracy, how many errors go unmarked, and how many recalibrations happen. A tapping dancer's unusual choices (e.g. deliberate doublesteps) are physically indistinguishable on a pad, so those cases are reported, not asserted.
+Each style dances three true footings (recommended, face forward, footswitches), and the test asserts accuracy and how many errors go unmarked. A tapping dancer's unusual choices (e.g. deliberate doublesteps) are physically indistinguishable on a pad, so those cases are reported, not asserted.
 
 ### Your footing (file format)
 

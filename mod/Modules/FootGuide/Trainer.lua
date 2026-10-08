@@ -29,7 +29,6 @@ local ROTATION, TechColor, WarnColor = ctx.ROTATION, ctx.TechColor, ctx.WarnColo
 local SECTION_MEASURES = 2
 local MAX_SECTIONS     = 7
 local MENU_ITEMS       = MAX_SECTIONS + 2   -- + "Your footing" and "Whole chart"
-local STANCE_SECONDS   = 0.5    -- how long to stand on Left + Right to (re)calibrate
 local UPCOMING         = 6      -- rows in the step-by-step "next steps" list
 local MAX_COLS         = 8
 local DOTS_PER_FOOT    = 6
@@ -564,8 +563,7 @@ local function TrainerPanel(pn)
 		s.phase = phase
 		Child("Menu"):visible(phase == "menu")
 		Child("Own"):visible(phase == "own")
-		Drill():visible(phase == "drill" or phase == "done" or phase == "calibrate" or phase == "record"
-			or phase == "recalibrate" or phase == "edit")
+		Drill():visible(phase == "drill" or phase == "done" or phase == "record" or phase == "edit")
 		Child("Status"):visible(phase == "loading" or phase == "error")
 		if phase == "menu" then
 			SetHint("Up/Down: section   Left/Right: footing   Select: metronome   Start: practice   Back: options")
@@ -578,8 +576,6 @@ local function TrainerPanel(pn)
 			SetHint("Back: return to options")
 		elseif phase == "own" then
 			SetHint("Up/Down: choose   Start: go   Back: sections")
-		elseif phase == "calibrate" or phase == "recalibrate" then
-			SetHint("Stand on the glowing arrows: blue for your LEFT foot, orange for your RIGHT   Back: stop")
 		elseif phase == "record" then
 			SetHint("Dance it your way; the music waits for each step   Select: metronome   Back: stop and keep what's recorded")
 		elseif phase == "edit" then
@@ -919,11 +915,6 @@ local function TrainerPanel(pn)
 		s.pad.Show(nil, nil, { notes = notes }, false)
 	end
 
-	local function GlowStance()
-		local a, b = s.rec:StartPanels()
-		s.pad.Show(nil, nil, { notes = { { col = a, foot = "L" }, { col = b, foot = "R" } } }, false)
-	end
-
 	-- -- editing ---------------------------------------------------------------
 
 	local function DrawEdit()
@@ -1008,20 +999,10 @@ local function TrainerPanel(pn)
 
 	-- -- recording -------------------------------------------------------------
 
-	local function BeginCalibration(phase)
-		StopAudio()
-		s.frozen = true
-		s.stanceSince = nil
-		GlowStance()
-		local D = Drill()
-		local a, b = s.rec:StartPanels()
-		local stance = ("LEFT foot on %s, RIGHT foot on %s"):format(PanelName(s.layout, a), PanelName(s.layout, b))
-		D:GetChild("Instruction"):settext(phase == "calibrate" and ("Stand with your " .. stance)
-			or ("I've lost track of your feet. Stand with your " .. stance))
-		D:GetChild("Help"):settext("Keep your feet resting on the panels between steps (don't hover) so I can tell which foot is which.")
-		ShowPhase(phase)
-	end
+	local DrawRecording
 
+	-- Recording never stops to ask which foot is which: the tracker works it
+	-- out from the pad and the chart, and marks steps it isn't sure about '?'.
 	local function BeginRecording()
 		s.rec = Recorder.New(s.layoutName)
 		s.rows = s.chartRows
@@ -1033,7 +1014,12 @@ local function TrainerPanel(pn)
 		Drill():GetChild("List"):visible(false)
 		Drill():GetChild("Lane"):visible(true)
 		HideDots()
-		BeginCalibration("calibrate")
+		s.rec:Calibrate(Now())   -- feet start on the start panels, as the chart assumes
+		s.clock = math.max(0, s.rows[1].time - PRE_ROLL * s.rate)
+		s.frozen = false
+		ShowPhase("record")
+		StartAudio()
+		DrawRecording()
 	end
 
 	local function KeepRecording()
@@ -1054,7 +1040,7 @@ local function TrainerPanel(pn)
 		Reanalyze()
 	end
 
-	local function DrawRecording()
+	function DrawRecording()
 		local state = s.rec:BestState()
 		-- light the arrows to press in neutral grey (no foot yet: that's what we're recording)
 		local glow
@@ -1065,9 +1051,9 @@ local function TrainerPanel(pn)
 		s.pad.Show(state.l, state.r, glow, false, s.pressed, s.recFacing)
 		local D = Drill()
 		D:GetChild("Instruction"):settext("Dance it your way")
-		D:GetChild("Help"):settext("The pad shows where I think your feet are.")
-		D:GetChild("Progress"):settext(("Recording   Step %d / %d   Tracking: %d%% sure   Recalibrated %d"):format(
-			math.min(s.i, #s.rows), #s.rows, math.floor(s.rec.confidence * 100 + 0.5), s.rec.calibrations - 1))
+		D:GetChild("Help"):settext("The pad shows which foot I think you used. Resting your feet on the panels between steps helps me tell them apart.")
+		D:GetChild("Progress"):settext(("Recording   Step %d / %d   Tracking: %d%% sure"):format(
+			math.min(s.i, #s.rows), #s.rows, math.floor(s.rec.confidence * 100 + 0.5)))
 	end
 
 	local function RecordRowDone()
@@ -1081,10 +1067,6 @@ local function TrainerPanel(pn)
 		s.i, s.pressed = s.i + 1, {}
 		if s.i > #s.rows then
 			StopRecording()
-			return
-		end
-		if s.rec:NeedsRecalibration() then
-			BeginCalibration("recalibrate")
 			return
 		end
 		if s.frozen then
@@ -1108,26 +1090,6 @@ local function TrainerPanel(pn)
 			if not s.pressed[note.col] then DrawRecording() return end
 		end
 		RecordRowDone()
-	end
-
-	-- Called every frame while waiting for the start stance.
-	local function CheckStance()
-		if s.rec:IsInStartStance() then
-			s.stanceSince = s.stanceSince or Now()
-			if Now() - s.stanceSince >= STANCE_SECONDS then
-				s.rec:Calibrate(Now())
-				s.recFacing = 0
-				if s.phase == "calibrate" then
-					s.clock = math.max(0, s.rows[1].time - PRE_ROLL * s.rate)
-				end
-				s.frozen = false
-				ShowPhase("record")
-				StartAudio()
-				DrawRecording()
-			end
-		else
-			s.stanceSince = nil
-		end
 	end
 
 	local function DoOwnChoice(action)
@@ -1323,10 +1285,6 @@ local function TrainerPanel(pn)
 			s.noteUntil = nil
 		end
 		if (s.phase == "drill" or s.phase == "record") and s.music then Metronome() end
-		if s.phase == "calibrate" or s.phase == "recalibrate" then
-			CheckStance()
-			return
-		end
 		if s.phase == "record" then
 			if s.playing then s.clock = s.clockStart + (Now() - s.realStart) * s.rate end
 			local row = s.rows[s.i]
@@ -1375,12 +1333,12 @@ local function TrainerPanel(pn)
 		local released = event.type == "InputEventType_Release"
 
 		-- Recording: every panel press and release is evidence for the foot tracker.
-		if s.phase == "calibrate" or s.phase == "record" or s.phase == "recalibrate" then
+		if s.phase == "record" then
 			if BUTTON_COL[panel] and (first or released) then
 				local col = BUTTON_COL[panel]
 				if #s.layout.cols > 4 and event.controller == "GameController_2" then col = col + 4 end
 				if first then s.rec:Press(col, Now()) else s.rec:Release(col, Now()) end
-				if first and s.phase == "record" then RecordPress(col) end
+				if first then RecordPress(col) end
 				return true
 			end
 			if first and menuButton == "Back" then StopRecording() return true end

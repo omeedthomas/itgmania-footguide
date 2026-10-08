@@ -78,16 +78,16 @@ The Select button is on cabinets and home dance pads; on a keyboard, map it in I
 
 The top item in the trainer's list is **Your footing**. It offers:
 
-- **Record it by dancing.** Stand with your left foot on Left and your right foot on Right; the panels light up to show where. Then dance the whole chart your way, with the music waiting for each step as usual. The pad shows where it thinks your feet are, along with how sure it is.
+- **Record it by dancing.** Start with your feet on Left and Right as usual, then dance the whole chart your way, with the music waiting for each step. You never have to say which foot you used: FootGuide works it out as you go. The pad shows which foot it thinks took each step, along with how sure it is.
 
   **How it tracks your feet:** a dance pad only knows which panels are pressed, not which foot is on them. So FootGuide works it out from clues:
   - a foot that's **still standing on a panel** keeps that panel pressed, so it can't be the foot that just stepped;
   - a foot that **lets go of its panel** just before an arrow is pressed is probably the one that moved;
   - and where the clues run out, it uses which footing is **physically natural**.
 
-  It keeps several guesses at once, so a clear clue a few steps later can correct an earlier step. If its confidence stays low, the music waits and it asks you to stand on Left and Right again to recalibrate.
+  It keeps several guesses at once, so a clear clue a few steps later can correct an earlier step. It never stops to ask: steps it isn't sure about are marked **?** so you can check them afterwards if you want.
 
-  **Tip: keep your feet resting on the panels between steps.** Hovering feet don't press anything, so the pad can't tell them apart. In tests with simulated dancers, feet that rest on the panels were read 91-100% correctly. With hovering feet, unusual choices (like a deliberate doublestep) can't be told apart from the natural footing.
+  **Resting your feet on the panels between steps helps.** Hovering feet don't press anything, so the pad can't tell them apart. In tests with simulated dancers, feet resting on the panels were read 95-100% correctly, and tapping dancers who use the natural footing 99-100%. With hovering feet, unusual choices (like a deliberate doublestep) look exactly like the natural footing on the pad; fix those in the editor.
 - **Edit it step by step.** Up/Down moves between steps, and Left/Right changes which foot takes each arrow (including brackets). Steps the recording wasn't sure about are marked **?**, and **Start** jumps to the next one. Back saves.
 - **Start from the recommended footing, then edit.** Use this if you mostly agree with the recommended footing and only do a few steps differently.
 - **Delete it.**

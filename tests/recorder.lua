@@ -5,7 +5,7 @@
 -- presses/releases a real dancer would:
 --   rest: each foot stays on its panel (keeping it pressed) until it moves
 --   tap:  every panel is let go 80ms after it's hit, feet hover in between
--- When the tracker asks to recalibrate, the dancer stands on the start panels.
+-- The dancer starts on the start panels; the tracker never stops them.
 
 local Solver = assert(load(READ(ROOT .. "Modules/FootGuide/Solver.lua"), "@Solver.lua"))()
 local Recorder = assert(load(READ(ROOT .. "Modules/FootGuide/Recorder.lua"), "@Recorder.lua"))(Solver)
@@ -50,20 +50,11 @@ local function Dance(truth, how)
 			if rec.held[e.col] then rec:Release(e.col, e.time) end
 		end
 	end
-	local function Stand(t)
-		-- (re)calibrate: both feet onto the start panels
-		Flush(math.huge)
-		for c = 1, 4 do if rec.held[c] then rec:Release(c, t - 0.3) end end
-		rec:Press(a, t - 0.2); rec:Press(b, t - 0.2)
-		on = { L = { a }, R = { b } }
-		rec:Calibrate(t - 0.1)
-	end
-	Stand(-1)
+	rec:Press(a, -1.2); rec:Press(b, -1.2)
+	if how == "tap" then rec:Release(a, -1.1); rec:Release(b, -1.1) end
+	rec:Calibrate(-1)
 
-	-- Pad events happen in real time; recalibrating pauses the song, so every
-	-- later step happens a little later in real time than in song time.
 	local offset = 0
-	local recalibrations = 0
 	for i, row in ipairs(rows) do
 		local t = row.time + offset
 		Flush(t - 0.1)
@@ -104,11 +95,6 @@ local function Dance(truth, how)
 				pending[#pending+1] = { col = n.col, time = n.endTime and (n.endTime + offset) or (t + 0.08) }
 			end
 		end
-		if rec:NeedsRecalibration() then
-			recalibrations = recalibrations + 1
-			Stand(t + 0.5)
-			offset = offset + 1.0
-		end
 	end
 
 	local got = rec:Footing()
@@ -126,7 +112,7 @@ local function Dance(truth, how)
 		end
 	end
 	return {
-		accuracy = right / #rows, recalibrations = recalibrations, unsure = unsure,
+		accuracy = right / #rows, unsure = unsure,
 		sureWrong = sureWrong, unsureWrong = unsureWrong,
 	}
 end
@@ -135,8 +121,8 @@ for _, styleKey in ipairs({ "standard", "forward", "footswitch" }) do
 	local truth = Solver.Solve(rows, "dance-single", nil, Solver.StyleByKey(styleKey).weights)
 	for _, how in ipairs({ "rest", "tap" }) do
 		local r = Dance(truth, how)
-		print(("  dancer %-4s, real footing %-10s: %5.1f%% right, %2d recalibrations, %3d marked '?' (%d of them wrong), %d wrong but not marked"):format(
-			how, styleKey, 100 * r.accuracy, r.recalibrations, r.unsure, r.unsureWrong, r.sureWrong))
+		print(("  dancer %-4s, real footing %-10s: %5.1f%% right, %3d marked '?' (%d of them wrong), %d wrong but not marked"):format(
+			how, styleKey, 100 * r.accuracy, r.unsure, r.unsureWrong, r.sureWrong))
 		-- What a pad can and can't tell apart:
 		--  * resting dancers: a foot standing on its panel keeps it held, so the
 		--    footing is nearly always clear (a footswitch vs a jack can still look
@@ -152,9 +138,6 @@ for _, styleKey in ipairs({ "standard", "forward", "footswitch" }) do
 		elseif styleKey == "standard" then
 			Check(r.accuracy >= 0.90, "tapping dancer, natural footing: at least 90% right")
 			Check(r.sureWrong <= #rows * 0.06, "tapping dancer, natural footing: at most 6% wrong without a '?'")
-		end
-		if how == "rest" then
-			Check(r.recalibrations <= #rows / 60, ("resting dancer, %s footing: at most one recalibration per 60 steps"):format(styleKey))
 		end
 	end
 end

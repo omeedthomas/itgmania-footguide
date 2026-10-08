@@ -698,15 +698,12 @@ local function PressCol(c) Press(ColButton(c)) end
 local function ReleaseCol(c) Release(ColButton(c)) end
 MenuTo(1); Press("Start")
 OwnTo("Record it by dancing")
-Press("Start")
-check(drill:GetChild("Instruction").text:find("LEFT foot on"), "recording should start by asking for the stance: "
-	.. drill:GetChild("Instruction").text)
-print("Calibration: " .. drill:GetChild("Instruction").text)
--- stand on the start panels (single: Left + Right; doubles: the two middle panels)
+-- feet on the start panels (single: Left + Right; doubles: the two middle panels)
 local startL, startR = (n > 4) and 4 or 1, (n > 4) and 5 or 4
 PressCol(startL); PressCol(startR)
-TFrames(0.7)
-check(not drill:GetChild("Instruction").text:find("Stand"), "standing still should start the recording")
+Press("Start")
+check(drill:GetChild("Instruction").text == "Dance it your way", "recording should start straight away, without asking anything: "
+	.. drill:GetChild("Instruction").text)
 local startsAtRecord = #music.starts
 check(startsAtRecord > 0, "the music should play while recording")
 -- dance: feet alternate, each foot stays on its panel until it moves
@@ -743,34 +740,25 @@ print(("Recording stopped after %d steps; file has %d steps; menu says: %s"):for
 	menu:GetChild("Item1"):GetChild("Detail").text))
 
 -- 2b. A dancer who hovers (taps and lifts) gives the tracker less to go on,
--- so it may ask to recalibrate: standing on the start panels must resume.
+-- but it still never stops to ask: every step is recorded.
 MenuTo(1); Press("Start")
 OwnTo("Record it by dancing")
+for _, c in ipairs({ startL, startR }) do ReleaseCol(c) end
 Press("Start")
-PressCol(startL); PressCol(startR)
-TFrames(0.7)
-ReleaseCol(startL); ReleaseCol(startR)
-local prompts, resumed, taps = 0, 0, 0
-for _ = 1, 300 do
+local taps, asked = 0, 0
+for _ = 1, 120 do
 	WaitForLine()
-	if drill:GetChild("Instruction").text:find("lost track") then
-		prompts = prompts + 1
-		PressCol(startL); PressCol(startR)
-		TFrames(0.7)
-		if not drill:GetChild("Instruction").text:find("lost track") then resumed = resumed + 1 end
-		ReleaseCol(startL); ReleaseCol(startR)
-	else
-		local cols = CurrentColumns()
-		if #cols == 0 then break end
-		-- tap and lift: the pad never shows a foot resting anywhere
-		for _, c in ipairs(cols) do PressCol(c) end
-		TFrames(0.05)
-		for _, c in ipairs(cols) do ReleaseCol(c) end
-		taps = taps + 1
-	end
+	if drill:GetChild("Instruction").text ~= "Dance it your way" then asked = asked + 1 end
+	local cols = CurrentColumns()
+	if #cols == 0 then break end
+	-- tap and lift: the pad never shows a foot resting anywhere
+	for _, c in ipairs(cols) do PressCol(c) end
+	TFrames(0.05)
+	for _, c in ipairs(cols) do ReleaseCol(c) end
+	taps = taps + 1
 end
-print(("Hovering dancer: %d steps, asked to recalibrate %d times, resumed %d"):format(taps, prompts, resumed))
-check(prompts == resumed, "after recalibrating, recording should carry on")
+print(("Hovering dancer: %d steps, interrupted %d times; %s"):format(taps, asked, drill:GetChild("Progress").text))
+check(asked == 0, "recording should never stop to ask which foot is which")
 Press("Back")
 RunLoading()
 

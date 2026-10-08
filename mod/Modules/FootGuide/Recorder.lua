@@ -1,6 +1,6 @@
 -- FootGuide Recorder: works out which foot a player used for each step,
 -- using only what a dance pad reports (which panels are pressed and when),
--- plus a known starting stance. Also reads/writes the player's own footing.
+-- plus the usual starting stance. Also reads/writes the player's own footing.
 --
 -- Pure Lua 5.1 (no game dependencies), so it can be tested with simulated
 -- dancers (tests/recorder.lua).
@@ -11,11 +11,12 @@
 --   * how natural that footing is (the solver's step costs), and
 --   * evidence from the pad:
 --       - a foot still standing on a held panel didn't make this step;
---       - a foot that let go of its panel just before the press probably did.
+--       - a foot that let go of its panel just before the press probably did
+--         (unless it only tapped the panel: a quick tap says nothing).
 -- The most likely chain of guesses is the recorded footing, so a clear clue a
--- few steps later can fix an earlier doubtful step. The probability of the
--- best guess is the "confidence"; when it drops too low the player is asked
--- to recalibrate (stand on the start panels again).
+-- few steps later can fix an earlier doubtful step. It never needs to ask the
+-- player: where the pad says nothing, the most natural footing wins, and steps
+-- it isn't sure about are marked "?" to check later.
 
 local Solver = ...
 local Recorder = {}
@@ -29,11 +30,9 @@ Recorder.Params = {
 	PLANTED     = 12,    -- log-penalty: a foot standing on a held panel made the step (outweighs any footing preference)
 	LIFTED      = 1.5,   -- log-bonus: the foot that let go of its panel just before is the one that moved
 	SOON        = 0.35,  -- seconds: how recent a release counts as "just before"
+	TAP         = 0.15,  -- seconds: a panel let go this soon after it was hit was just tapped
 	BEAM        = 24,    -- guesses kept
-	THRESHOLD   = 0.6,   -- confidence below this for LOW_STEPS steps in a row: ask to recalibrate
-	LOW_STEPS   = 3,
-	VERY_LOW    = 0.3,   -- ...or below this at any step
-	UNSURE      = 0.8,   -- steps decided with less certainty than this are marked "?"
+	UNSURE      = 0.65,   -- steps decided with less certainty than this are marked "?"
 }
 
 local function Contains(list, x)
@@ -47,24 +46,17 @@ function Recorder.New(layoutName)
 	local rec = {
 		stepper = stepper, layout = stepper.layout,
 		held = {}, pressedAt = {}, releasedAt = {},
-		final = {},        -- [row] = { feet =, certainty = } for segments closed by a recalibration
+		final = {},        -- [row] = { feet =, certainty = } for segments closed by Calibrate
 		beams = {},        -- [row] = the guesses after that row (for certainty)
-		calibrations = 0,
 	}
 	setmetatable(rec, { __index = Recorder })
 	rec:Calibrate(0)
-	rec.calibrations = 0   -- (counts the player's calibrations, not this setup)
 	return rec
 end
 
--- The panels the player must stand on to (re)calibrate: left foot, right foot.
+-- The panels the feet start on: left foot, right foot.
 function Recorder:StartPanels()
 	return self.layout.start[1], self.layout.start[2]
-end
-
-function Recorder:IsInStartStance()
-	local a, b = self:StartPanels()
-	return self.held[a] == true and self.held[b] == true
 end
 
 function Recorder:Press(col, t)
@@ -76,16 +68,14 @@ function Recorder:Release(col, t)
 	self.held[col], self.releasedAt[col] = false, t
 end
 
--- Feet are known again: on the start panels.
+-- (Re)start tracking with the feet on the start panels.
 function Recorder:Calibrate(t)
 	self:CloseSegment()
 	self.hyps = { { state = self.stepper.StartState(), logp = 0 } }
 	self.confidence = 1
-	self.lowSteps = 0
 	self.lastRowTime = nil
 	self.lastDecision = t
 	self.firstPress = nil
-	self.calibrations = self.calibrations + 1
 end
 
 -- Evidence from the pad for "this step was taken this way" (log-likelihood).
@@ -102,7 +92,8 @@ function Recorder:Evidence(state, nextState, cols)
 			end
 			local rel = self.releasedAt[c]
 			if rel and rel >= (self.lastDecision or -math.huge) and not self.held[c]
-			and rel >= (self.firstPress or rel) - P.SOON then
+			and rel >= (self.firstPress or rel) - P.SOON
+			and rel - (self.pressedAt[c] or -math.huge) > P.TAP then
 				lifted = true
 			end
 		end
@@ -165,19 +156,10 @@ function Recorder:Step(i, row, t)
 		if h.state.l.id == best.l.id and h.state.r.id == best.r.id then conf = conf + h.p end
 	end
 	self.confidence = conf
-	self.lowSteps = (conf < P.THRESHOLD) and self.lowSteps + 1 or 0
 	self.lastRowTime = row.time
 	self.lastDecision = t
 	self.firstPress = nil
 	return list[1].feet, self.confidence
-end
-
--- True when the player should recalibrate: confidence has stayed low for a
--- few steps (one doubtful step, like a jump, usually sorts itself out on the
--- next steps), or dropped very low.
-function Recorder:NeedsRecalibration()
-	local P = Recorder.Params
-	return self.lowSteps >= P.LOW_STEPS or self.confidence < P.VERY_LOW
 end
 
 -- Where the feet probably are now (placements), for drawing.
@@ -194,7 +176,7 @@ local function Certainty(beam, feet)
 	return p
 end
 
--- Fixes the footing of the current segment (since the last calibration)
+-- Fixes the footing of the current segment (since tracking started)
 -- from its most likely chain of guesses.
 function Recorder:CloseSegment()
 	local h = self.hyps and self.hyps[1]

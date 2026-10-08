@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.0
+
+- **Recording your footing is fully automatic.** It no longer asks you to stand on Left + Right before starting, or to recalibrate when it's unsure: just dance, and it works out which foot you used. Steps it isn't sure about are marked "?" to check later.
+- **Better tracking for feet that tap instead of resting.** A panel let go straight after it's hit no longer counts as "this foot is about to move", which used to push the tracker towards doublesteps. Simulated tapping dancers using the natural footing: 88% → 99.7% right on a crossover chart, with no interruptions.
+- Fewer "?" marks: only steps below 65% certainty (was 80%).
+
 ## 1.4.0
 
 - **Mark hard parts while practising.**
