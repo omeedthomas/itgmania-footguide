@@ -875,8 +875,8 @@ local function TrainerPanel(pn)
 	local function OwnChoices()
 		local set, unsure = OwnSummary()
 		local list = { { label = "Record it by dancing", action = "record",
-			about = "Stand on Left + Right, then dance the whole chart your way; the music waits for each step. " ..
-				"Keep your feet resting on the panels between steps so I can tell them apart." } }
+			about = "Dance the whole chart your way, starting on Left + Right; the music waits for each step. " ..
+				"I'll work out which foot you used (resting your feet on the panels between steps helps)." } }
 		if s.custom then
 			list[#list+1] = { label = ("Edit it step by step  (%d to check)"):format(unsure), action = "edit",
 				about = "Go through the steps and change which foot takes each arrow. Steps marked '?' are ones the recording wasn't sure about." }
