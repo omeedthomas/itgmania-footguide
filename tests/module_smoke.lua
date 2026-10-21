@@ -18,7 +18,13 @@ function Actor:GetChild(name)
 	if not c then error("GetChild('" .. tostring(name) .. "') not found under " .. tostring(self.name), 2) end
 	return c
 end
-function Actor:SetUpdateFunction(f) self.update = f return self end
+-- (marks the actors above it, so RunUpdates only walks into frames that have updates)
+function Actor:SetUpdateFunction(f)
+	self.update = f
+	local a = self
+	while a and not rawget(a, "hasUpdates") do a.hasUpdates = true; a = rawget(a, "parent") end
+	return self
+end
 -- Strict like the real engine: visible() needs a boolean, settext() a string.
 function Actor:visible(v)
 	if type(v) ~= "boolean" then error("visible() called with " .. type(v) .. " on " .. tostring(self.name), 2) end
@@ -43,6 +49,8 @@ local function Instantiate(def)
 	local obj = setmetatable({ calls = {}, childrenByName = {}, children = {}, def = def, name = def.Name }, Actor)
 	for _, childDef in ipairs(def) do
 		local child = Instantiate(childDef)
+		child.parent = obj
+		if rawget(child, "hasUpdates") then obj.hasUpdates = true end
 		obj.children[#obj.children+1] = child
 		if child.name then obj.childrenByName[child.name] = child end
 	end
@@ -51,6 +59,7 @@ local function Instantiate(def)
 end
 local function Visible(a) return rawget(a, "isVisible") == true end
 local function RunUpdates(a)
+	if not rawget(a, "hasUpdates") then return end
 	if a.update then a.update(a, 1 / 60) end
 	for _, c in ipairs(a.children) do RunUpdates(c) end
 end
@@ -509,10 +518,42 @@ local function LegsAttached()
 	return true
 end
 local lastTorso
+local arrowColors, badges, beatLines = {}, 0, 0
+local holdSteps, holdsDrawn, keepSteps, padHolds, rollSteps, padRolls = 0, 0, 0, 0, 0, 0
 for _ = 1, 5000 do
 	WaitForLine()
 	if Finished() then break end
 	local help = drill:GetChild("Help").text or ""
+	-- arrows coloured by note type, feet on badges, holds drawn, beat lines
+	for k = 1, 32 do
+		local note = lane:GetChild("Note" .. k)
+		if Visible(note) then
+			local d = note:GetChild("Arrow").calls.diffuse
+			if d and d[1] and d[1].hex then arrowColors[d[1].hex] = true end
+			if Visible(note:GetChild("Badge")) then badges = badges + 1 end
+		end
+	end
+	local holdBars = 0
+	for k = 1, 16 do if Visible(lane:GetChild("Hold" .. k)) then holdBars = holdBars + 1 end end
+	if help:find("Roll: keep tapping") or help:find("Keep rolling") then
+		rollSteps = rollSteps + 1
+		for c = 1, n do
+			local t = padAF:GetChild("Panel" .. c):GetChild("Hold")
+			if Visible(t) and t.text == "ROLL" then padRolls = padRolls + 1 break end
+		end
+	end
+	if help:find("Hold %u+ down") or help:find("Keep holding") or help:find("Roll: keep tapping") or help:find("Keep rolling") then
+		holdSteps = holdSteps + 1
+		if holdBars > 0 then holdsDrawn = holdsDrawn + 1 end
+	end
+	if help:find("Keep holding") then
+		keepSteps = keepSteps + 1
+		for c = 1, n do
+			local t = padAF:GetChild("Panel" .. c):GetChild("Hold")
+			if Visible(t) and t.text == "HOLD" then padHolds = padHolds + 1 break end
+		end
+	end
+	for k = 1, 24 do if Visible(lane:GetChild("Line" .. k)) then beatLines = beatLines + 1 break end end
 	for line in help:gmatch("[^\n]+") do
 		local key = line:match("^%(?(%a+)") or line
 		helps[key] = helps[key] or line
@@ -533,7 +574,21 @@ for _ = 1, 5000 do
 	steps = steps + 1
 end
 check(Finished(), "whole chart never finished")
-check(animated > steps * 0.5, ("demo animation only moved on %d of %d steps"):format(animated, steps))
+local colorNames = {}
+for hex in pairs(arrowColors) do colorNames[#colorNames+1] = hex end
+table.sort(colorNames)
+check(#colorNames >= 2, "arrows should be coloured by note type: " .. table.concat(colorNames, " "))
+check(not arrowColors["#33aaff"] and not arrowColors["#ff7043"], "arrows should no longer be coloured by foot")
+check(badges > 0, "each arrow should show its foot on a badge")
+check(holdsDrawn == holdSteps, ("hold bars should be drawn whenever a hold is down (%d of %d steps)"):format(holdsDrawn, holdSteps))
+check(padHolds == keepSteps, ("the pad should mark a held panel (%d of %d steps)"):format(padHolds, keepSteps))
+check(padRolls == rollSteps, ("the pad should mark a roll (%d of %d steps)"):format(padRolls, rollSteps))
+check(beatLines >= steps * 0.95, ("beat lines should be shown (%d of %d steps)"):format(beatLines, steps))
+local legend1 = lane:GetChild("Legend"):GetChild("Item1")
+check(Visible(legend1) and legend1:GetChild("Label").text:find("^%d+%a%a$"), "the colour key should list the note types")
+print(("Lane: note colours %s; hold bars on %d of %d hold/roll steps; pad marked HOLD on %d of %d, ROLL on %d of %d"):format(
+	table.concat(colorNames, " "), holdsDrawn, holdSteps, padHolds, keepSteps, padRolls, rollSteps))
+check(animated > steps * 0.5,("demo animation only moved on %d of %d steps"):format(animated, steps))
 check(legChecks == 2 * steps, ("legs not attached to the feet on %d of %d frames checked"):format(2 * steps - legChecks, 2 * steps))
 check(bodyTurns > 0, "the body never turned")
 print(("Whole chart: %d steps, demo moved the feet on %d, body turned on %d; legs always attached to the feet"):format(

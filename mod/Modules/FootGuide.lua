@@ -336,6 +336,11 @@ local function PadDef(name, extra)
 			Def.Quad{ Name = "Base" },
 			Def.Quad{ Name = "Glow" },
 			Arrow(20, "Arrow"),
+			-- "HOLD"/"ROLL" on a panel that's held down (or about to be)
+			Def.BitmapText{
+				Font = "Common Bold", Name = "Hold",
+				InitCommand = function(self) self:visible(false):diffuse(Color.White) end,
+			},
 		}
 	end
 	for _, actor in ipairs(extra or {}) do pad[#pad+1] = actor end
@@ -373,6 +378,7 @@ local function SetupPad(padAF, layout, panelSize, top)
 			panel:GetChild("Base"):zoomto(panelSize - 3, panelSize - 3):diffuse(DimPanel)
 			panel:GetChild("Glow"):zoomto(panelSize - 3, panelSize - 3):diffuse(Gray):diffusealpha(0)
 			panel:GetChild("Arrow"):rotationz(ROTATION[layout.dirs[i]]):zoom(panelSize / 34):diffuse(0.45, 0.45, 0.45, 1)
+			panel:GetChild("Hold"):visible(false):y(panelSize * 0.38):zoom(panelSize / 150)
 		else
 			panel:visible(false)
 		end
@@ -450,7 +456,10 @@ local function SetupPad(padAF, layout, panelSize, top)
 	-- L/R: where the feet are now. nextRow: the step to show as ghost feet +
 	-- glowing panels. pressed: optional { [col] = true } drawn in white.
 	-- facing: body direction in degrees (draws the body), or nil.
-	function pad.Show(L, R, nextRow, animate, pressed, facing)
+	-- holding: optional { [col] = { foot =, kind = "hold"|"roll" } } for holds
+	-- still down from earlier steps: the panel glows in that foot's colour
+	-- (pulsing for a roll, which you keep tapping).
+	function pad.Show(L, R, nextRow, animate, pressed, facing, holding)
 		Place(padAF:GetChild("FootL"), L, animate)
 		Place(padAF:GetChild("FootR"), R, animate)
 		if L and R then
@@ -462,16 +471,33 @@ local function SetupPad(padAF, layout, panelSize, top)
 		end
 		Place(padAF:GetChild("GhostL"), nextRow and nextRow.movedL and nextRow.L or nil, false, 0.35)
 		Place(padAF:GetChild("GhostR"), nextRow and nextRow.movedR and nextRow.R or nil, false, 0.35)
-		local glow = {}
+		local glow, label = {}, {}
+		for col, h in pairs(holding or {}) do label[col] = h.kind end
 		if nextRow then
-			for _, note in ipairs(nextRow.notes) do glow[note.col] = note.foot end
+			for _, note in ipairs(nextRow.notes) do
+				glow[note.col] = note.foot
+				if note.endTime then label[note.col] = note.kind or "hold" end
+			end
 		end
 		for i = 1, n do
-			local g = padAF:GetChild("Panel" .. i):GetChild("Glow")
-			g:stoptweening()
+			local panel = padAF:GetChild("Panel" .. i)
+			local g = panel:GetChild("Glow")
+			g:stoptweening():stopeffect()
+			local held = holding and holding[i]
 			if pressed and pressed[i] then g:diffuse(Color.White):diffusealpha(0.7)
 			elseif glow[i] then g:diffuse(FootColor(glow[i])):diffusealpha(0.5)
+			elseif held then
+				local c = FootColor(held.foot)
+				if held.kind == "roll" then
+					g:diffuse(c):diffuseshift():effectperiod(0.3)
+						:effectcolor1({ c[1], c[2], c[3], 0.8 }):effectcolor2({ c[1], c[2], c[3], 0.15 })
+				else
+					g:diffuse(c):diffusealpha(0.45)
+				end
 			else g:diffusealpha(0) end
+			-- (too small to read on the side panel's little pad)
+			panel:GetChild("Hold"):visible(label[i] ~= nil and panelSize >= 40)
+				:settext(label[i] == "roll" and "ROLL" or "HOLD")
 		end
 	end
 
@@ -983,7 +1009,7 @@ local Trainer = LoadPart("Trainer.lua")
 Trainer = Trainer and Recorder and Trainer({
 	Solver = Solver, Recorder = Recorder, Config = Config, StartAnalysis = StartAnalysis, TECHS = TECHS,
 	ChartRows = ChartRows, ReadFile = ReadFile, WriteFile = WriteFile,
-	PadDef = PadDef, SetupPad = SetupPad, Arrow = Arrow, FootColor = FootColor,
+	PadDef = PadDef, SetupPad = SetupPad, Arrow = Arrow, Disc = Disc, FootColor = FootColor,
 	ROTATION = ROTATION, TechColor = TechColor, WarnColor = WarnColor,
 	LeftColor = LeftColor, RightColor = RightColor,
 })

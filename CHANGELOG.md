@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.6.0
+
+- **Trainer lane shows the rhythm and the holds.**
+  - Arrows are coloured by note type like in the game (red 4ths, blue 8ths, purple 12ths, yellow 16ths, ...), with the foot on an L/R badge. A key left of the lane lists the note types in the section.
+  - Beat lines on every beat, brighter at each measure.
+  - Holds and rolls are drawn as bars in the colour of the foot holding them (a roll pulses), and stay on screen until they end.
+  - The pad marks the next arrow **HOLD**/**ROLL**, and keeps a held panel glowing in the holding foot's colour; the tips say when a foot is busy holding, so the other foot takes the step. Rolls get their own tip ("keep tapping").
+  - The BPM moved to the bottom-left of the lane.
+- Tests: the simulated game only runs update functions where there are any, so a smoke test takes about 20 seconds instead of a few minutes.
+
 ## 1.5.0
 
 - **Recording your footing is fully automatic.** It no longer asks you to stand on Left + Right before starting, or to recalibrate when it's unsure: just dance, and it works out which foot you used. Steps it isn't sure about are marked "?" to check later.

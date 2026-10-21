@@ -44,6 +44,13 @@ The badges follow your speed mod, Mini, Reverse, notefield offset and Hidden/Sud
    - "No spins" is hidden if it would still turn you away from the screen.
    - "Footswitches" only appears where its footswitches replace harder steps: fewer crossovers, spins, doublesteps and fast jacks in total, and never more doublesteps.
 2. **Practise with the music.** The song plays at your chosen Music Rate and the arrows scroll up to a line. If an arrow reaches the line before you've stepped, the music **pauses and waits** while the pad demonstrates the move. Keep up, and it never stops. To go slower, lower the Music Rate on Player Options.
+
+   The scrolling lane shows the rhythm and the holds, so you can see *why* a footing is the way it is:
+   - **Note types:** arrows are coloured like in the game: red 4ths, blue 8ths, purple 12ths, yellow 16ths, pink 24ths, orange 32nds and so on. A key on the left lists the types in the section.
+   - **Feet:** each arrow carries an **L** or **R** badge in that foot's colour.
+   - **Beat lines** cross the lane on every beat, brighter at the start of each measure, so you can count how many notes fall in a beat.
+   - **Holds and rolls** are drawn as bars, in the colour of the foot holding them, down to where they end; a roll's bar pulses. After you step on the head, the bar keeps shrinking toward the line until the hold is over.
+   - **On the pad,** the next arrow says **HOLD** or **ROLL** if it's one, and a panel that's still held down from an earlier step glows in the holding foot's colour. The tips say so too, e.g. *"Keep holding RIGHT with your RIGHT foot (it's busy, so the other foot takes this step)."*
 3. **Watch, then step.** A large pad demonstrates each move:
    - **The moving foot** slides along a dotted path to where it lands.
    - **Footswitches:** the foot already on the panel visibly lifts off as the other one lands.
@@ -70,7 +77,7 @@ Not every hard part is a named technique. While you practise, including the whol
 Press **Select on the section list** to turn the metronome on or off; the setting is remembered.
 - **When it ticks:** on every beat while the song plays, with an accent on the first beat of each measure.
 - **While the music waits for your step:** it keeps ticking at the song's tempo, so you don't lose the rhythm.
-- **BPM shown:** the current BPM appears above the lane, adjusted for your Music Rate.
+- **BPM shown:** the current BPM appears at the bottom left of the lane, adjusted for your Music Rate.
 
 The Select button is on cabinets and home dance pads; on a keyboard, map it in ITGmania's key config.
 

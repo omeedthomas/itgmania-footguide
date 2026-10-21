@@ -4,6 +4,11 @@
 -- first). The song plays and the notes scroll up to a line; the music pauses
 -- whenever a step reaches the line and you haven't hit it yet. (Only a song
 -- with no music file falls back to simply waiting at every step.)
+-- The arrows are coloured by note type like in the game (red 4ths, blue
+-- 8ths, yellow 16ths...) with the foot on a badge, beat lines show the
+-- rhythm, and holds/rolls are drawn as bars in the colour of the foot
+-- holding them (the pad shows a held panel too, so you can see why the
+-- other foot takes the steps around it).
 -- Each step is demonstrated on a big pad: the moving foot slides along a
 -- dotted path to where it lands, and for footswitches the foot already on
 -- the panel visibly lifts off as the other one lands.
@@ -23,7 +28,7 @@
 local ctx = ...
 local Solver, Recorder = ctx.Solver, ctx.Recorder
 local StartAnalysis, TECHS = ctx.StartAnalysis, ctx.TECHS
-local PadDef, SetupPad, Arrow, FootColor = ctx.PadDef, ctx.SetupPad, ctx.Arrow, ctx.FootColor
+local PadDef, SetupPad, Arrow, Disc, FootColor = ctx.PadDef, ctx.SetupPad, ctx.Arrow, ctx.Disc, ctx.FootColor
 local ROTATION, TechColor, WarnColor = ctx.ROTATION, ctx.TechColor, ctx.WarnColor
 
 local SECTION_MEASURES = 2
@@ -34,6 +39,8 @@ local MAX_COLS         = 8
 local DOTS_PER_FOOT    = 6
 local DEMO_PERIOD      = 1.6    -- seconds per loop of the move demonstration
 local LANE_NOTES       = 32     -- pooled arrows for the music lane
+local LANE_HOLDS       = 16     -- pooled hold/roll bodies
+local LANE_LINES       = 24     -- pooled beat lines
 local LANE_PX_PER_SEC  = 150
 local PRE_ROLL         = 2.0    -- seconds of music before a section's first step
 local EARLY_WINDOW     = 0.5    -- presses this early (seconds) count in music mode
@@ -53,6 +60,28 @@ local SND_DONE = SoundPath("Common", "start")
 local SND_TICK   = SoundPath("ScreenEdit", "assist tick")   -- metronome beat
 local SND_ACCENT = SoundPath("MenuTimer", "tick")           -- metronome: first beat of a measure
 local function Play(path) if path then SOUND:PlayOnce(path) end end
+
+-- Note types, coloured like the arrows in the game: where a note sits in
+-- the beat (on the beat = 4th, halfway = 8th, a quarter of the way = 16th...).
+local QUANTS = {
+	{ div = 1,  name = "4th",  color = color("#ff3b3b") },
+	{ div = 2,  name = "8th",  color = color("#3b7bff") },
+	{ div = 3,  name = "12th", color = color("#b04bff") },
+	{ div = 4,  name = "16th", color = color("#ffe03b") },
+	{ div = 6,  name = "24th", color = color("#ff5ad2") },
+	{ div = 8,  name = "32nd", color = color("#ff9a2e") },
+	{ div = 12, name = "48th", color = color("#3be8ff") },
+	{ div = 16, name = "64th", color = color("#5aff5a") },
+}
+local QUANT_OTHER = { div = 48, name = "192nd", color = color("#a0a0a0") }
+local function Quant(beat)
+	local frac = (beat or 0) - math.floor(beat or 0)
+	for _, q in ipairs(QUANTS) do
+		local x = frac * q.div
+		if math.abs(x - math.floor(x + 0.5)) < 0.01 then return q end
+	end
+	return QUANT_OTHER
+end
 
 local function Now() return GetTimeSinceStart() end
 local function Clamp(x, a, b) return math.max(a, math.min(b, x)) end
@@ -254,16 +283,32 @@ local function FeetChoices(layout, cols)
 	return choices
 end
 
-local function HoldsOf(result)
+-- Every hold/roll in rows, in time order: { col, time, endTime, foot, kind, row }.
+local function HoldsOfRows(rows)
 	local holds = {}
-	for _, row in ipairs(result.rows) do
+	for i, row in ipairs(rows) do
 		for _, note in ipairs(row.notes) do
-			if note.endTime then
-				holds[#holds+1] = { col = note.col, time = row.time, endTime = note.endTime, foot = note.foot }
+			if note.endTime and note.endTime > row.time then
+				holds[#holds+1] = { col = note.col, time = row.time, endTime = note.endTime, foot = note.foot,
+					kind = note.kind == "roll" and "roll" or "hold", row = i }
 			end
 		end
 	end
 	return holds
+end
+local function HoldsOf(result) return HoldsOfRows(result.rows) end
+
+-- Holds from rows before `time` that are still down at `time`, by column.
+local function HoldingAt(holds, time)
+	local holding
+	for _, h in ipairs(holds) do
+		if h.time >= time - 1e-4 then break end
+		if h.endTime > time + 1e-4 then
+			holding = holding or {}
+			holding[h.col] = { foot = h.foot, kind = h.kind }
+		end
+	end
+	return holding
 end
 
 -- ---------------------------------------------------------------------------
@@ -399,14 +444,22 @@ local function Explain(s, info)
 	if row.tech.jack then how[#how+1] = "Jack: same foot, same arrow, again." end
 	for _, note in ipairs(row.notes) do
 		if note.endTime and note.foot then
-			how[#how+1] = ("Hold %s down with your %s foot until the hold ends."):format(
-				PanelName(layout, note.col), FOOT_WORD[note.foot])
+			if note.kind == "roll" then
+				how[#how+1] = ("Roll: keep tapping %s with your %s foot until the roll ends."):format(
+					PanelName(layout, note.col), FOOT_WORD[note.foot])
+			else
+				how[#how+1] = ("Hold %s down with your %s foot until the hold ends."):format(
+					PanelName(layout, note.col), FOOT_WORD[note.foot])
+			end
 		end
 	end
-	-- Holds from earlier rows that are still down.
+	-- Holds from earlier rows that are still down: that foot is busy, so the
+	-- other foot takes everything else.
 	for _, h in ipairs(s.holds) do
 		if h.time < row.time and h.endTime > row.time and h.foot then
-			how[#how+1] = ("Keep holding %s with your %s foot."):format(PanelName(layout, h.col), FOOT_WORD[h.foot])
+			how[#how+1] = ("Keep %s %s with your %s foot%s."):format(
+				h.kind == "roll" and "rolling" or "holding", PanelName(layout, h.col), FOOT_WORD[h.foot],
+				info.moved[h.foot] and "" or " (it's busy, so the other foot takes this step)")
 		end
 	end
 	if info.to.L.x > info.to.R.x + 1e-6 and not row.tech.crossover and not row.tech.spin then
@@ -512,16 +565,52 @@ local function TrainerPanel(pn)
 	-- With music: notes scroll up to a line and the music waits there
 	local lane = Def.ActorFrame{ Name = "Lane" }
 	lane[#lane+1] = Def.Quad{ Name = "LaneBg", InitCommand = function(self) self:diffuse(1, 1, 1, 0.05) end }
+	-- beat lines (brighter at the start of each measure), so you can see how
+	-- many notes fall in each beat
+	for k = 1, LANE_LINES do
+		lane[#lane+1] = Def.Quad{ Name = "Line" .. k, InitCommand = function(self) self:visible(false) end }
+	end
 	for c = 1, MAX_COLS do lane[#lane+1] = Arrow(26, "Receptor" .. c) end
+	-- hold/roll bodies, in the colour of the foot holding them
+	for k = 1, LANE_HOLDS do
+		lane[#lane+1] = Def.ActorFrame{
+			Name = "Hold" .. k,
+			InitCommand = function(self) self:visible(false) end,
+			Def.Quad{ Name = "Body" },
+			Def.Quad{ Name = "End" },
+		}
+	end
+	-- arrows coloured by note type (like in the game), with the foot on a badge
 	for k = 1, LANE_NOTES do
 		lane[#lane+1] = Def.ActorFrame{
 			Name = "Note" .. k,
 			Arrow(26, "Arrow"),
-			Text("Letter", "Common Normal", 0.6, function(self) self:diffuse(Color.Black) end),
+			Def.ActorFrame{
+				Name = "Badge",
+				Disc(17, "Ring"),
+				Disc(14, "Fill"),
+				Text("Letter", "Common Bold", 0.42, function(self) self:diffuse(Color.Black) end),
+			},
 		}
 	end
 	lane[#lane+1] = Text("Heading", "Common Normal", 0.55, function(self) self:diffusealpha(0.7) end)
 	lane[#lane+1] = Text("Bpm", "Common Normal", 0.5, function(self) self:diffusealpha(0.75) end)
+	-- which colour is which note type (only the types in this section)
+	local legend = Def.ActorFrame{ Name = "Legend" }
+	legend[#legend+1] = Text("Title", "Common Normal", 0.45, function(self) self:halign(1):diffusealpha(0.7):settext("NOTES") end)
+	for k = 1, #QUANTS + 1 do
+		legend[#legend+1] = Def.ActorFrame{
+			Name = "Item" .. k,
+			Def.Quad{ Name = "Swatch", InitCommand = function(self) self:zoomto(9, 9) end },
+			Text("Label", "Common Normal", 0.45, function(self) self:halign(1):x(-9) end),
+		}
+	end
+	legend[#legend+1] = Def.ActorFrame{
+		Name = "HoldItem",
+		Def.Quad{ Name = "Swatch", InitCommand = function(self) self:zoomto(5, 14):diffuse(0.75, 0.75, 0.75, 0.6) end },
+		Text("Label", "Common Normal", 0.45, function(self) self:halign(1):x(-9):settext("hold") end),
+	}
+	lane[#lane+1] = legend
 	drill[#drill+1] = lane
 
 	drill[#drill+1] = Text("Progress", "Common Normal", 0.7, function(self) self:y(H - 50) end)
@@ -653,7 +742,9 @@ local function TrainerPanel(pn)
 		Ln:x(listX)
 		s.laneTop, s.laneBottom, s.receptorY = 170, H - 72, 188
 		Ln:GetChild("Heading"):y(160):settext("THE LINE = NOW")
-		Ln:GetChild("LaneBg"):zoomto(n * colW + 16, s.laneBottom - s.laneTop):valign(0):y(s.laneTop)
+		local laneW = n * colW + 16
+		s.laneW, s.colW = laneW, colW
+		Ln:GetChild("LaneBg"):zoomto(laneW, s.laneBottom - s.laneTop):valign(0):y(s.laneTop)
 		for c = 1, MAX_COLS do
 			local r = Ln:GetChild("Receptor" .. c)
 			r:visible(c <= n)
@@ -661,7 +752,61 @@ local function TrainerPanel(pn)
 				r:xy(s.colX(c), s.receptorY):rotationz(ROTATION[layout.dirs[c]]):zoom(colW / 30):diffuse(1, 1, 1, 0.35)
 			end
 		end
-		for k = 1, LANE_NOTES do Ln:GetChild("Note" .. k):visible(false):zoom(colW / 30) end
+		s.shownLines, s.shownHolds, s.shownNotes, s.noteKeys = 0, 0, 0, {}
+		for k = 1, LANE_LINES do Ln:GetChild("Line" .. k):visible(false) end
+		for k = 1, LANE_HOLDS do
+			local h = Ln:GetChild("Hold" .. k)
+			h:visible(false)
+			h:GetChild("End"):zoomto(colW * 0.62, 3)
+		end
+		for k = 1, LANE_NOTES do
+			local note = Ln:GetChild("Note" .. k)
+			note:visible(false):zoom(colW / 30)
+			note:GetChild("Badge"):y(1):GetChild("Ring"):diffuse(Color.Black)
+		end
+		-- the key to the colours, and the tempo, left of the lane
+		local Lg = Ln:GetChild("Legend")
+		Lg:x(-laneW / 2 - 8)
+		Lg:GetChild("Title"):xy(4, s.receptorY - 14)
+		Ln:GetChild("Bpm"):halign(1):xy(-laneW / 2 - 4, s.laneBottom - 6):maxwidth(120 / 0.5)
+	end
+
+	-- The colour key: the note types (and holds) in rows first..last.
+	local function DrawLegend(first, last)
+		local Lg = Drill():GetChild("Lane"):GetChild("Legend")
+		local used, holds, rolls = {}, false, false
+		for i = first, last do
+			local row = s.rows[i]
+			used[Quant(row.beat)] = true
+			for _, note in ipairs(row.notes) do
+				if note.endTime then
+					if note.kind == "roll" then rolls = true else holds = true end
+				end
+			end
+		end
+		local k, y = 0, s.receptorY
+		for _, q in ipairs(QUANTS) do
+			if used[q] then
+				k = k + 1
+				local item = Lg:GetChild("Item" .. k)
+				item:visible(true):y(y)
+				item:GetChild("Swatch"):diffuse(q.color)
+				item:GetChild("Label"):settext(q.name)
+				y = y + 14
+			end
+		end
+		if used[QUANT_OTHER] then
+			k = k + 1
+			local item = Lg:GetChild("Item" .. k)
+			item:visible(true):y(y)
+			item:GetChild("Swatch"):diffuse(QUANT_OTHER.color)
+			item:GetChild("Label"):settext(QUANT_OTHER.name)
+			y = y + 14
+		end
+		for j = k + 1, #QUANTS + 1 do Lg:GetChild("Item" .. j):visible(false) end
+		local hi = Lg:GetChild("HoldItem")
+		hi:visible(holds or rolls):y(y + 6)
+		hi:GetChild("Label"):settext((holds and rolls) and "hold / roll" or (rolls and "roll" or "hold"))
 	end
 
 	-- -----------------------------------------------------------------------
@@ -686,7 +831,8 @@ local function TrainerPanel(pn)
 		end
 		local info = StepInfo(s, s.i)
 		s.info = info
-		s.pad.Show(info.from.L, info.from.R, info.row, false, s.pressed, info.fromFacing)
+		s.pad.Show(info.from.L, info.from.R, info.row, false, s.pressed, info.fromFacing,
+			HoldingAt(s.holds, info.row.time))
 
 		local headline, how = Explain(s, info)
 		if s.i == s.section.first and s.mistakes == 0 and next(s.pressed) == nil and not s.music then
@@ -795,26 +941,99 @@ local function TrainerPanel(pn)
 
 	local function DrawLane()
 		local Ln = Drill():GetChild("Lane")
+		local active = s.phase == "drill" or s.phase == "record"
+		local function Y(t) return s.receptorY + (t - s.clock) / s.rate * LANE_PX_PER_SEC end
+		-- song time at the bottom of the lane
+		local horizon = s.clock + (s.laneBottom - s.receptorY) / LANE_PX_PER_SEC * s.rate
+
+		-- beat lines
+		local line = 0
+		if active and s.timing then
+			local beat = math.ceil(s.timing:GetBeatFromElapsedTime(s.clock) - 1e-3)
+			for _ = 1, 4 * LANE_LINES do   -- (bounded, in case of odd timing like warps)
+				if line >= LANE_LINES then break end
+				local t = s.timing:GetElapsedTimeFromBeat(beat)
+				if t > horizon then break end
+				if t >= s.clock - 1e-3 then
+					line = line + 1
+					local measure = beat % 4 == 0
+					Ln:GetChild("Line" .. line):visible(true):y(Y(t))
+						:zoomto(s.laneW, measure and 2 or 1):diffuse(1, 1, 1, measure and 0.32 or 0.12)
+				end
+				beat = beat + 1
+			end
+		end
+		-- (only hide what was shown last frame: this runs every frame)
+		for j = line + 1, s.shownLines or LANE_LINES do Ln:GetChild("Line" .. j):visible(false) end
+		s.shownLines = line
+
+		-- hold and roll bodies: from the head (or the line, once you're holding
+		-- it) down to where the hold ends
+		local h = 0
+		if active then
+			local firstTime = s.rows[s.section.first].time
+			local lastTime = s.rows[s.section.last].time
+			for _, hold in ipairs(s.holds) do
+				if hold.time > horizon or hold.time > lastTime + 1e-4 or h >= LANE_HOLDS then break end
+				if hold.endTime > s.clock and hold.time >= firstTime - 1e-4 then
+					local y1 = math.max(s.receptorY, Y(hold.time))
+					local yEnd = Y(hold.endTime)
+					local y2 = math.min(s.laneBottom, yEnd)
+					if y2 > y1 then
+						h = h + 1
+						local actor = Ln:GetChild("Hold" .. h)
+						local c = FootColor(hold.foot)
+						actor:visible(true):x(s.colX(hold.col))
+						local body = actor:GetChild("Body")
+						body:stopeffect():diffuse(c):diffusealpha(0.55)
+							:zoomto(s.colW * 0.42, y2 - y1):valign(0):y(y1)
+						if hold.kind == "roll" then
+							-- a roll pulses: keep tapping it
+							body:diffuseshift():effectperiod(0.3)
+								:effectcolor1({ c[1], c[2], c[3], 0.85 }):effectcolor2({ c[1], c[2], c[3], 0.25 })
+						end
+						actor:GetChild("End"):visible(yEnd <= s.laneBottom):y(yEnd):diffuse(c)
+					end
+				end
+			end
+		end
+		for j = h + 1, s.shownHolds or LANE_HOLDS do Ln:GetChild("Hold" .. j):visible(false) end
+		s.shownHolds = h
+
+		-- arrows
 		local k = 0
-		if s.phase == "drill" or s.phase == "record" then
+		if s.noteKeysFor ~= s.rows then s.noteKeys, s.noteKeysFor = {}, s.rows end
+		if active then
 			for idx = s.i, s.section.last do
 				local row = s.rows[idx]
-				local y = s.receptorY + (row.time - s.clock) / s.rate * LANE_PX_PER_SEC
+				local y = Y(row.time)
 				if y > s.laneBottom then break end
 				for _, note in ipairs(row.notes) do
 					if k >= LANE_NOTES then break end
 					k = k + 1
 					local actor = Ln:GetChild("Note" .. k)
 					-- the row you still owe sits on the line until you hit it
-					actor:visible(true):xy(s.colX(note.col), math.max(y, s.receptorY))
+					if k > s.shownNotes then actor:visible(true) end
+					actor:xy(s.colX(note.col), math.max(y, s.receptorY))
 					local pressed = (idx == s.i) and s.pressed[note.col]
-					actor:GetChild("Arrow"):rotationz(ROTATION[s.layout.dirs[note.col]])
-						:diffuse(pressed and Color.White or FootColor(note.foot))
-					actor:GetChild("Letter"):settext(note.foot or "")
+					-- (colour and badge only change when this actor shows another note)
+					local key = (idx * MAX_COLS + note.col) * 2 + (pressed and 1 or 0)
+					if s.noteKeys[k] ~= key then
+						s.noteKeys[k] = key
+						actor:GetChild("Arrow"):rotationz(ROTATION[s.layout.dirs[note.col]])
+							:diffuse(pressed and Color.White or Quant(row.beat).color)
+						local badge = actor:GetChild("Badge")
+						badge:visible(note.foot ~= nil)
+						if note.foot then
+							badge:GetChild("Fill"):diffuse(FootColor(note.foot))
+							badge:GetChild("Letter"):settext(note.foot)
+						end
+					end
 				end
 			end
 		end
-		for j = k + 1, LANE_NOTES do Ln:GetChild("Note" .. j):visible(false) end
+		for j = k + 1, s.shownNotes or LANE_NOTES do Ln:GetChild("Note" .. j):visible(false) end
+		s.shownNotes = k
 		Ln:GetChild("Heading"):settext(s.frozen and "WAITING FOR YOUR STEP" or "THE LINE = NOW")
 			:diffuse(s.frozen and TechColor or Color.White):diffusealpha(s.frozen and 1 or 0.7)
 	end
@@ -911,7 +1130,9 @@ local function TrainerPanel(pn)
 	-- The pad lights a row's arrows in each foot's colour (no feet drawn).
 	local function GlowRow(row, feet)
 		local notes = {}
-		for k, note in ipairs(row.notes) do notes[k] = { col = note.col, foot = feet and feet:sub(k, k) or nil } end
+		for k, note in ipairs(row.notes) do
+			notes[k] = { col = note.col, foot = feet and feet:sub(k, k) or nil, endTime = note.endTime, kind = note.kind }
+		end
 		s.pad.Show(nil, nil, { notes = notes }, false)
 	end
 
@@ -1006,7 +1227,9 @@ local function TrainerPanel(pn)
 	local function BeginRecording()
 		s.rec = Recorder.New(s.layoutName)
 		s.rows = s.chartRows
+		s.holds = HoldsOfRows(s.rows)   -- (no feet yet: drawn grey)
 		s.section = { first = 1, last = #s.chartRows, label = "Recording" }
+		DrawLegend(1, #s.rows)
 		s.i, s.pressed = 1, {}
 		s.recFacing = 0
 		s.recStepped = {}
@@ -1046,9 +1269,12 @@ local function TrainerPanel(pn)
 		local glow
 		if s.rows[s.i] then
 			glow = { notes = {} }
-			for k, note in ipairs(s.rows[s.i].notes) do glow.notes[k] = { col = note.col, foot = "?" } end
+			for k, note in ipairs(s.rows[s.i].notes) do
+				glow.notes[k] = { col = note.col, foot = "?", endTime = note.endTime, kind = note.kind }
+			end
 		end
-		s.pad.Show(state.l, state.r, glow, false, s.pressed, s.recFacing)
+		s.pad.Show(state.l, state.r, glow, false, s.pressed, s.recFacing,
+			s.rows[s.i] and HoldingAt(s.holds, s.rows[s.i].time) or nil)
 		local D = Drill()
 		D:GetChild("Instruction"):settext("Dance it your way")
 		D:GetChild("Help"):settext("The pad shows which foot I think you used. Resting your feet on the panels between steps helps me tell them apart.")
@@ -1202,6 +1428,7 @@ local function TrainerPanel(pn)
 		local variant = s.section.variants[s.section.variantIndex]
 		s.result, s.rows, s.holds = variant.result, variant.result.rows, HoldsOf(variant.result)
 		s.variant = variant
+		DrawLegend(s.section.first, s.section.last)
 		-- the clean-run streak counts repeats of the same section and footing
 		local key = index .. "/" .. s.section.variantIndex
 		if s.streakKey ~= key then s.streak, s.streakKey = 0, key end
