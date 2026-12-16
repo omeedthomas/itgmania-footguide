@@ -10,6 +10,7 @@ mod/                          everything that gets installed, laid out like the 
   Modules/FootGuide/Recorder.lua the foot tracker for "Your footing" + its save format (pure Lua)
   Scripts/FootGuide-Settings.lua per-player mode + the Player Options row
 install.ps1, uninstall.ps1    Windows installer / uninstaller
+Install/Uninstall FootGuide.bat   double-click wrappers for the two scripts
 tools/theme-patch.ps1         the file list and the metrics.ini / en.ini edits, shared by both scripts
 tests/                        tests that run outside the game (see below)
 docs/                         this file
@@ -152,6 +153,7 @@ The Lua runs under [fengari](https://github.com/fengari-lua/fengari), a Lua VM i
 npm install
 
 # Synthetic patterns with known footing: crossovers, footswitches, jacks, holds, brackets...
+# Also runs the foot tracker test on one chart, if it's installed (skipped otherwise).
 npm test
 
 # The whole mod (settings row, gameplay badges, side panel, Ctrl+F, trainer in both modes)

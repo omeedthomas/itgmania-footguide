@@ -1,6 +1,6 @@
 # Installing FootGuide
 
-FootGuide adds a few files to your **Simply Love** theme folder and makes four small edits to two of Simply Love's text files. Those edits add the "Foot Guide" row to Player Options and register the trainer screen. Nothing of Simply Love's is replaced, and both installing and uninstalling can be done by script or by hand.
+FootGuide adds a few files to your **Simply Love** theme folder and makes five small edits to two of Simply Love's text files. Those edits add the "Foot Guide" row to Player Options and register the trainer screen. Nothing of Simply Love's is replaced, and both installing and uninstalling can be done by script or by hand.
 
 - [Requirements](#requirements)
 - [1. Find your Simply Love folder](#1-find-your-simply-love-folder)
@@ -17,6 +17,8 @@ FootGuide adds a few files to your **Simply Love** theme folder and makes four s
 - Download this repository: the green **Code** button, then **Download ZIP**, then extract it. Or `git clone` it.
 
 ## 1. Find your Simply Love folder
+
+**On Windows you can skip this step:** the installer finds the folder by itself.
 
 It's the `Simply Love` folder inside a `Themes` folder, and it already contains `metrics.ini`, `Modules`, `Scripts` and `Languages`. Usually it's in your ITGmania installation folder (next to `Songs` and `Program`):
 
@@ -38,7 +40,11 @@ Use whichever `Themes/Simply Love` actually exists on your system.
 
 ## 2a. Install on Windows (script)
 
-Open PowerShell in the folder you downloaded and run the installer. Pass your ITGmania folder, the one that **contains** `Themes`:
+Extract the ZIP, then double-click **Install FootGuide.bat** in the extracted folder. If Windows shows a "protected your PC" warning, click **More info**, then **Run anyway**.
+
+The installer looks where ITGmania's own installer put the game, then in `C:\Games\ITGmania` and `%APPDATA%\ITGmania`. If it finds no Simply Love there, or more than one, it asks for your ITGmania folder: the one that **contains** `Themes`.
+
+Or run it from PowerShell, where you can also name the folder yourself:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File install.ps1 -ITGmania "C:\Games\ITGmania"
@@ -48,7 +54,7 @@ If your Simply Love folder has a different name, add `-Theme "Simply Love (somet
 
 The script:
 1. Copies the files from `mod\` into the Simply Love folder.
-2. Saves `metrics.ini.footguide-backup` and `Languages\en.ini.footguide-backup`. It only does this the first time, so the backups are your untouched originals.
+2. Saves `metrics.ini.footguide-backup` and `Languages\en.ini.footguide-backup`. These are your originals, without FootGuide's edits; re-installing doesn't overwrite them with edited files.
 3. Applies the edits from step 2b below. It's safe to re-run, including over an older FootGuide version.
 
 Then restart ITGmania.
@@ -144,20 +150,20 @@ Start ITGmania.
 
 Download the new version, then do one of the following:
 
-- **Windows:** run `install.ps1` again. It replaces FootGuide's files and refreshes its edits.
+- **Windows:** run **Install FootGuide.bat** again. It replaces FootGuide's files and refreshes its edits.
 - **By hand:** copy the `mod` files over the old ones. Redo the text edits only if the release notes say they changed.
 
-**After updating Simply Love itself** (for example with `git pull` or a new ITGmania release), the update may overwrite `metrics.ini` and `en.ini`, and the Foot Guide row will disappear. Re-run `install.ps1`, or redo the edits by hand.
+**After updating Simply Love itself** (for example with `git pull` or a new ITGmania release), the update may overwrite `metrics.ini` and `en.ini`, and the Foot Guide row will disappear. Run the installer again, or redo the edits by hand.
 
 ## Uninstalling
 
-**Windows:**
+**Windows:** double-click **Uninstall FootGuide.bat**, or run:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File uninstall.ps1 -ITGmania "C:\Games\ITGmania"
 ```
 
-This removes FootGuide's files and takes its edits back out of `metrics.ini` and `en.ini`, leaving them exactly as they were.
+This removes FootGuide's files and takes its edits back out of `metrics.ini` and `en.ini`, leaving them exactly as they were. The `.footguide-backup` copies stay; you can delete them.
 
 **By hand:**
 1. Delete `Modules/FootGuide.lua`, `Modules/FootGuide/` and `Scripts/FootGuide-Settings.lua`.
@@ -171,7 +177,7 @@ Your saved settings live in `Save/FootGuide.txt`, and your own footings in the `
 |---|---|
 | No **Foot Guide** row in Player Options | The `metrics.ini` edits 1 and 2 are missing. This often happens after a Simply Love update; re-run the installer. The installer prints a warning if it couldn't find where to make an edit. |
 | The row is there but says `FootGuide` with no help text | The `en.ini` lines are missing. |
-| A Lua error mentioning FootGuide | Check that all four files from `mod` were copied, including `Scripts/FootGuide-Settings.lua`. The full error is in `Logs/log.txt` in ITGmania's data folder. |
+| A Lua error mentioning FootGuide | Check that all five files from `mod` were copied, including `Scripts/FootGuide-Settings.lua`. The full error is in `Logs/log.txt` in ITGmania's data folder. |
 | "Foot Guide: Not available with this turn mod" | Shuffle and the Left, Right and Backwards turns rearrange the chart unpredictably. Use no turn, or Mirror. |
 | "Foot Guide: can't draw on this notefield ... using the side panel" | You're using a tilted perspective (Hallway, Distant and so on). Switch to Overhead to get badges on the notes. |
 | Badges don't line up with the arrows | Please open an issue with your speed mod, Mini, perspective and a screenshot. |

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.6.1
+
+- **Easier install on Windows:** double-click **Install FootGuide.bat** (and **Uninstall FootGuide.bat** to remove it). The installer finds ITGmania by itself, and asks if it can't.
+- Fixed: installing failed if a folder in the path had square brackets in its name.
+- The installer no longer says it succeeded if one of its edits couldn't be made.
+- The backups of `metrics.ini` and `en.ini` are refreshed when Simply Love itself has been updated.
+- `npm test` skips the foot tracker test if its chart isn't installed, instead of failing.
+
 ## 1.6.0
 
 - **Trainer lane shows the rhythm and the holds.**

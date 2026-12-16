@@ -47,6 +47,58 @@ $RemovePatterns = @(
     @{ File = "Languages\en.ini"; Pattern = '\r?\nFootGuide=[^\r\n]*'; Replace = '' }
 )
 
+function Test-ThemeDir([string]$Dir) {
+    foreach ($name in @("metrics.ini", "Languages\en.ini", "Modules")) {
+        if (-not (Test-Path -LiteralPath ([IO.Path]::Combine($Dir, $name)))) { return $false }
+    }
+    return $true
+}
+
+# Returns the theme folder, or nothing (after saying why) if it can't be found.
+# Without -ITGmania, looks where ITGmania's installer says it is and in the usual
+# places, and asks if that finds none, or more than one.
+function Find-ThemeDir([string]$ITGmania, [string]$Theme) {
+    if ($ITGmania) {
+        $dir = [IO.Path]::Combine([IO.Path]::GetFullPath($ITGmania), "Themes", $Theme)
+        if (Test-ThemeDir $dir) { return $dir }
+        Write-Host "Couldn't find Simply Love at $dir" -ForegroundColor Red
+        Write-Host "Pass -ITGmania <the folder that contains Themes>, and -Theme if your Simply Love folder has another name."
+        return
+    }
+
+    $places = @()
+    foreach ($key in @("HKLM:\SOFTWARE\WOW6432Node\ITGmania Developers\ITGmania", "HKLM:\SOFTWARE\ITGmania Developers\ITGmania")) {
+        if (Test-Path $key) { $places += (Get-Item $key).GetValue("") }
+    }
+    $places += "C:\Games\ITGmania"
+    if ($env:APPDATA) { $places += [IO.Path]::Combine($env:APPDATA, "ITGmania") }
+    $found = @($places | Where-Object { $_ } | ForEach-Object { [IO.Path]::Combine($_, "Themes", $Theme) } |
+        Where-Object { Test-ThemeDir $_ } | Sort-Object -Unique)
+    if ($found.Count -eq 1) { return $found[0] }
+
+    if ($found.Count -gt 1) {
+        Write-Host "Found more than one Simply Love:"
+        $found | ForEach-Object { Write-Host "  $_" }
+    } else {
+        Write-Host "Couldn't find ITGmania automatically."
+    }
+    $answer = "$(Read-Host 'Type or paste your ITGmania folder (the one that contains Themes)')".Trim().Trim('"')
+    if ($answer) { return Find-ThemeDir $answer $Theme }
+    Write-Host "No folder given, so nothing was changed." -ForegroundColor Red
+}
+
+# Saves *.footguide-backup copies of the files FootGuide edits. A file without
+# FootGuide's edits is an original (perhaps a newer one, after a theme update).
+function Backup-ThemeFiles([string]$ThemeDir) {
+    foreach ($name in @("metrics.ini", "Languages\en.ini")) {
+        $path = [IO.Path]::Combine($ThemeDir, $name)
+        $edited = [IO.File]::ReadAllText($path).Contains("FootGuide")
+        if (-not $edited -or -not (Test-Path -LiteralPath "$path.footguide-backup")) {
+            Copy-Item -LiteralPath $path -Destination "$path.footguide-backup" -Force
+        }
+    }
+}
+
 function Read-ThemeFile([string]$Path) {
     $bytes = [IO.File]::ReadAllBytes($Path)
     $hasBom = $bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF
@@ -60,7 +112,7 @@ function Write-ThemeFile([string]$Path, $File) {
 
 function Remove-FootGuideEdits([string]$ThemeDir) {
     foreach ($name in ($RemovePatterns | ForEach-Object { $_.File } | Select-Object -Unique)) {
-        $path = Join-Path $ThemeDir $name
+        $path = [IO.Path]::Combine($ThemeDir, $name)
         $file = Read-ThemeFile $path
         $before = $file.Text
         foreach ($p in ($RemovePatterns | Where-Object { $_.File -eq $name })) {
@@ -70,18 +122,22 @@ function Remove-FootGuideEdits([string]$ThemeDir) {
     }
 }
 
+# Returns how many edits had to be skipped.
 function Add-FootGuideEdits([string]$ThemeDir) {
+    $skipped = 0
     foreach ($edit in $ThemeEdits) {
-        $path = Join-Path $ThemeDir $edit.File
+        $path = [IO.Path]::Combine($ThemeDir, $edit.File)
         $file = Read-ThemeFile $path
         $find = $edit.Find.Replace("`n", $file.NL)
         $add = $edit.Add.Replace("`n", $file.NL)
         $count = ([regex]::Matches($file.Text, [regex]::Escape($find))).Count
         if ($count -ne 1) {
             Write-Warning "Skipped an edit to $($edit.File) (expected 1 match for '$($edit.Find.Trim())', found $count). Foot Guide may not appear in Player Options."
+            $skipped++
             continue
         }
         $file.Text = $file.Text.Replace($find, $find + $add)
         Write-ThemeFile $path $file
     }
+    return $skipped
 }

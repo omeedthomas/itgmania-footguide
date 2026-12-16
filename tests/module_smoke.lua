@@ -859,7 +859,7 @@ local before = Ticks()
 Press("Start")
 TFrames(1.5)   -- pre-roll: the music is playing
 local playingTicks = Ticks() - before
-check(playingTicks >= math.floor(1.5 * bpm / 60) - 1, ("metronome should tick on the beat while playing (%d ticks in 1.5s at %d BPM)"):format(playingTicks, bpm))
+check(playingTicks >= math.floor(1.5 * bpm / 60) - 1, ("metronome should tick on the beat while playing (%d ticks in 1.5s at %.1f BPM)"):format(playingTicks, bpm))
 WaitForLine()
 before = Ticks()
 TFrames(1.5)   -- waiting for a step: keeps the tempo

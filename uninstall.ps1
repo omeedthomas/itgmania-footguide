@@ -1,21 +1,29 @@
 # Removes FootGuide from Simply Love, undoing its edits to metrics.ini and en.ini.
+# Easiest: double-click "Uninstall FootGuide.bat". Or, in PowerShell:
 #   powershell -ExecutionPolicy Bypass -File uninstall.ps1 [-ITGmania "D:\Games\ITGmania"]
 param(
-    [string]$ITGmania = "C:\Games\ITGmania",
+    # Your ITGmania folder (the one containing Themes\). Found automatically if left out.
+    [string]$ITGmania = "",
     [string]$Theme = "Simply Love"
 )
 $ErrorActionPreference = "Stop"
-. (Join-Path $PSScriptRoot "tools\theme-patch.ps1")
+. ([IO.Path]::Combine($PSScriptRoot, "tools\theme-patch.ps1"))
 
-$themeDir = Join-Path $ITGmania "Themes\$Theme"
-if (-not (Test-Path $themeDir)) {
-    Write-Error "Couldn't find $themeDir. Pass -ITGmania <your ITGmania folder>."
+$themeDir = Find-ThemeDir $ITGmania $Theme
+if (-not $themeDir) { exit 1 }
+
+try {
+    Remove-FootGuideEdits $themeDir
+    foreach ($f in $ModFiles) {
+        $path = [IO.Path]::Combine($themeDir, $f)
+        if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }
+    }
+    $dir = [IO.Path]::Combine($themeDir, "Modules\FootGuide")
+    if ((Test-Path -LiteralPath $dir) -and -not (Get-ChildItem -LiteralPath $dir -Force)) { Remove-Item -LiteralPath $dir }
+} catch {
+    Write-Host "Couldn't remove FootGuide: $($_.Exception.Message)" -ForegroundColor Red
     exit 1
 }
 
-Remove-FootGuideEdits $themeDir
-foreach ($f in $ModFiles) { Remove-Item (Join-Path $themeDir $f) -ErrorAction SilentlyContinue }
-Remove-Item (Join-Path $themeDir "Modules\FootGuide") -ErrorAction SilentlyContinue   # only if empty
-
 Write-Host "FootGuide removed from $themeDir. Restart ITGmania."
-Write-Host "(Your saved Foot Guide settings, Save\FootGuide.txt in ITGmania's data folder, were left alone.)"
+Write-Host "(Your settings and footings, Save\FootGuide.txt and Save\FootGuide\ in ITGmania's data folder, were left alone.)"

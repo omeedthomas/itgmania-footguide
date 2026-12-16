@@ -19,7 +19,12 @@ end
 -- ---------------------------------------------------------------- chart
 local file = ARGS[1] or "C:/Games/ITGmania/Songs/Albumix 3.III/Could It Be You/Could It Be You.sm"
 local difficulty = ARGS[2] or "Challenge"
-local text = assert(READ(file), "can't read " .. file)
+local text = READ(file)
+if not text and not ARGS[1] then
+	print("SKIP foot tracker: pass a simfile to test with (" .. file .. " isn't installed)")
+	return
+end
+assert(text, "can't read " .. file)
 local noteData = assert(Solver.ExtractNoteData(text, file:match("[^.]+$"), "dance-single", difficulty, "",
 	function(d) return d end), "chart not found")
 local bpm = tonumber(text:match("#BPMS:%s*[%d%.]+=([%d%.]+)"))

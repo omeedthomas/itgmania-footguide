@@ -113,15 +113,24 @@ A good learning routine:
 
 ## Installation
 
-**Windows:** download this repository (green **Code** button, then **Download ZIP**, then extract), open PowerShell in the folder, and run:
+**Windows**
 
-```powershell
-powershell -ExecutionPolicy Bypass -File install.ps1 -ITGmania "C:\Games\ITGmania"
-```
+1. On this page, click the green **Code** button, then **Download ZIP**.
+2. Right-click the downloaded ZIP and choose **Extract All**.
+3. In the extracted folder, double-click **Install FootGuide.bat**. If Windows shows a "protected your PC" warning, click **More info**, then **Run anyway**.
+4. Restart ITGmania.
 
-Use your own ITGmania folder: the one that contains `Themes`. Then restart ITGmania.
+The installer finds ITGmania by itself. If it can't, it asks for your ITGmania folder: the one that contains `Themes`. To remove the mod, double-click **Uninstall FootGuide.bat**.
 
-**macOS, Linux, or manual install:** copy the `mod` folder's contents into your Simply Love folder and make four small text edits. See **[INSTALL.md](INSTALL.md)** for step-by-step instructions, uninstalling, updating and troubleshooting.
+**macOS, Linux, or manual install:** copy the `mod` folder's contents into your Simply Love folder and make five small text edits. See **[INSTALL.md](INSTALL.md)** for step-by-step instructions, uninstalling, updating and troubleshooting.
+
+## First use
+
+1. Choose a song, and press **Start** again when the game offers it to open **Player Options**.
+2. On the first page, set **Foot Guide** to **On Notes**.
+3. Play. Every arrow now carries an **L** or an **R**: that's the foot to use.
+
+To practise the hard parts instead, set **Foot Guide** to **Trainer**.
 
 ## Limitations
 
